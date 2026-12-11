@@ -511,7 +511,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.10. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.11. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -550,6 +550,17 @@ public class MainActivity extends Activity {
         for (int i = 0; i < 4; i++) {
             panes[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
             paint(tabs[i], i == n);
+        }
+        // On its own tab, the Controls button doubles as a refresh button and says so.
+        if (n == 2) {
+            android.text.SpannableString t = new android.text.SpannableString("Controls\n(refresh)");
+            t.setSpan(new android.text.style.RelativeSizeSpan(0.72f), 9, t.length(), 0);
+            tabs[2].setMaxLines(2);
+            tabs[2].setLineSpacing(0, 0.85f);
+            tabs[2].setText(t);
+        } else {
+            tabs[2].setMaxLines(1);
+            tabs[2].setText("Controls");
         }
         showStatus();
         // Load the scope's page when it isn't loaded yet, or reload it when Controls is tapped again.
