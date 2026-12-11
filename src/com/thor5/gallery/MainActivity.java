@@ -591,7 +591,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.14. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.15. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -862,13 +862,21 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Open in the phone's own gallery player when there is one, otherwise let Android offer apps. */
     void play(Uri u) {
-        try {
-            Intent i = new Intent(Intent.ACTION_VIEW);
-            i.setDataAndType(u, "video/*");
-            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
-            startActivity(i);
-        } catch (Exception e) { setStatus("No app could open that video."); }
+        // An exact type matters: players that list video/mp4 do not match a "video/*" request.
+        String[] pkgs = {"com.sec.android.gallery3d", "com.samsung.android.video", "com.google.android.apps.photos", null};
+        for (String pkg : pkgs) {
+            try {
+                Intent i = new Intent(Intent.ACTION_VIEW);
+                i.setDataAndType(u, "video/mp4");
+                i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                if (pkg != null) i.setPackage(pkg);
+                startActivity(i);
+                return;
+            } catch (Exception e) { /* try the next one */ }
+        }
+        setStatus("No app could open that video.");
     }
 
     // ---------------------------------------------------------------- permissions + Wi-Fi
