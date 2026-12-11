@@ -88,7 +88,8 @@ import java.util.concurrent.Executors;
 public class MainActivity extends Activity {
     static final String SCOPE_IP = "192.168.42.1";
     static final int GALLERY_PORT = 3450;
-    static final int REQ_PICK = 42, REQ_PERM = 43;
+    static final int REQ_PICK = 42, REQ_PERM = 43, REQ_TREE_ORIG = 44, REQ_TREE_CONV = 45;
+    TextView tvOrig, tvConv;
     static final String DEF_ORIG = "Movies/Thor5 Originals", DEF_CONV = "Movies/Thor5";
     /** Older download locations that are also shown as originals. */
     static final String[] LEGACY_ORIG = {"Download/thor5-videos", "Download/Thor5"};
@@ -532,24 +533,24 @@ public class MainActivity extends Activity {
 
         s.addView(label("Folders", 16, true));
         s.addView(label("Originals (downloads from the scope)", 13, false));
-        EditText eo = edit(prefs.getString("origDir", DEF_ORIG));
-        s.addView(eo);
+        tvOrig = pathView(origDir());
+        s.addView(tvOrig);
+        Button po = mkButton("Choose folder…", v -> pickFolder(REQ_TREE_ORIG));
         s.addView(label("Converted videos", 13, false));
-        EditText ec = edit(prefs.getString("convDir", DEF_CONV));
-        s.addView(ec);
-        s.addView(label("Must start with Movies/, DCIM/, Pictures/ or Download/. The gallery shows each folder as its own album.", 12, false));
-        Button save = mkButton("Save folders", v -> {
-            String o = cleanDir(eo.getText().toString()), c = cleanDir(ec.getText().toString());
-            if (o == null || c == null) { setStatus("Folder not saved: it must start with Movies/, DCIM/, Pictures/ or Download/."); return; }
-            if (o.equalsIgnoreCase(c)) { setStatus("Folder not saved: originals and converted need different folders."); return; }
-            prefs.edit().putString("origDir", o).putString("convDir", c).apply();
-            eo.setText(o); ec.setText(c);
-            setStatus(3, "Folders saved.");
+        tvConv = pathView(convDir());
+        Button pc = mkButton("Choose folder…", v -> pickFolder(REQ_TREE_CONV));
+        Button reset = mkButton("Reset both to defaults", v -> {
+            prefs.edit().putString("origDir", DEF_ORIG).putString("convDir", DEF_CONV).apply();
+            tvOrig.setText(DEF_ORIG); tvConv.setText(DEF_CONV);
+            setStatus(3, "Folders reset.");
             refresh();
         });
-        Button reset = mkButton("Reset to defaults", v -> { eo.setText(DEF_ORIG); ec.setText(DEF_CONV); save.performClick(); });
-        s.addView(row(save, reset));
-        lockWhenBusy.add(save); lockWhenBusy.add(reset);
+        s.addView(row(po), s.getChildCount() - 1);
+        s.addView(tvConv);
+        s.addView(row(pc));
+        s.addView(label("Pick or create a folder inside Movies, DCIM, Pictures or Download. The gallery shows each folder as its own album.", 12, false));
+        s.addView(row(reset));
+        lockWhenBusy.add(po); lockWhenBusy.add(pc); lockWhenBusy.add(reset);
 
         s.addView(label("Auto delete", 16, true));
         s.addView(toggle("After a download is safely on the phone, delete that file from the scope's SD card", "delAfter", false));
@@ -590,7 +591,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.12. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.13. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -605,6 +606,36 @@ public class MainActivity extends Activity {
         sw.setThumbTintList(new ColorStateList(st, new int[]{P.accent, P.sub}));
         sw.setTrackTintList(new ColorStateList(st, new int[]{(P.accent & 0x00FFFFFF) | 0x80000000, (P.sub & 0x00FFFFFF) | 0x66000000}));
         return sw;
+    }
+
+    TextView pathView(String v) {
+        TextView t = new TextView(this);
+        t.setText(v);
+        t.setTextColor(P.text);
+        t.setTextSize(15);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(3), dp(2), dp(3), dp(4));
+        return t;
+    }
+
+    void pickFolder(int req) {
+        try { startActivityForResult(new Intent(Intent.ACTION_OPEN_DOCUMENT_TREE), req); }
+        catch (Exception e) { setStatus(3, "This phone has no folder picker."); }
+    }
+
+    /** Turns the picker's answer into a path like Movies/Thor5, or explains why it can't be used. */
+    void folderPicked(int req, Uri tree) {
+        String id = android.provider.DocumentsContract.getTreeDocumentId(tree);
+        int c = id.indexOf(':');
+        String vol = c < 0 ? "" : id.substring(0, c), path = cleanDir(c < 0 ? id : id.substring(c + 1));
+        if (!vol.equals("primary")) { setStatus(3, "Pick a folder on the phone's own storage, not an SD card or cloud drive."); return; }
+        if (path == null) { setStatus(3, "Pick a folder inside Movies, DCIM, Pictures or Download."); return; }
+        boolean orig = req == REQ_TREE_ORIG;
+        if (path.equalsIgnoreCase(orig ? convDir() : origDir())) { setStatus(3, "Originals and converted need different folders."); return; }
+        prefs.edit().putString(orig ? "origDir" : "convDir", path).apply();
+        (orig ? tvOrig : tvConv).setText(path);
+        setStatus(3, (orig ? "Originals" : "Converted videos") + " will go to " + path + ".");
+        refresh();
     }
 
     EditText edit(String v) {
@@ -1469,6 +1500,10 @@ public class MainActivity extends Activity {
     @Override
     protected void onActivityResult(int req, int res, Intent data) {
         super.onActivityResult(req, res, data);
+        if ((req == REQ_TREE_ORIG || req == REQ_TREE_CONV) && res == RESULT_OK && data != null && data.getData() != null) {
+            folderPicked(req, data.getData());
+            return;
+        }
         if (req != REQ_PICK || res != RESULT_OK || data == null) return;
         List<Uri> uris = new ArrayList<>();
         if (data.getClipData() != null)
