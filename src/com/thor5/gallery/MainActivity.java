@@ -559,6 +559,35 @@ public class MainActivity extends Activity {
         s.addView(toggle("Animations (tab slides, button press, pulsing buttons)", "anim", true));
         s.addView(toggle("Vibrate lightly on taps", "haptic", true));
 
+        s.addView(label("App icon", 16, true));
+        s.addView(label("Changes the icon on your home screen. It can take a few seconds to show, and the app may close once.", 12, false));
+        final ImageView[] icons = new ImageView[ICONS];
+        int curIcon = Math.max(0, Math.min(ICONS - 1, prefs.getInt("icon", 0)));
+        for (int i = 0; i < ICONS; i += 5) {
+            LinearLayout r = new LinearLayout(this);
+            for (int j = i; j < i + 5; j++) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                if (j >= ICONS) { r.addView(new View(this), lp); continue; }
+                final int n = j;
+                ImageView iv = new ImageView(this);
+                iv.setImageResource(getResources().getIdentifier(n == 0 ? "ic_launcher" : "ic_" + n, "mipmap", getPackageName()));
+                iv.setAdjustViewBounds(true);
+                iv.setPadding(dp(5), dp(5), dp(5), dp(5));
+                iv.setContentDescription("App icon " + (n + 1));
+                iconFrame(iv, n == curIcon);
+                press(iv);
+                iv.setOnClickListener(v -> {
+                    haptic(v);
+                    setAppIcon(n);
+                    for (int k = 0; k < ICONS; k++) iconFrame(icons[k], k == n);
+                });
+                icons[j] = iv;
+                r.addView(iv, lp);
+            }
+            s.addView(r);
+        }
+
         s.addView(label("Look", 16, true));
         int cur = prefs.getInt("theme", 0);
         for (int i = 0; i < PALS.length; i += 3) {
@@ -591,8 +620,33 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.15. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.16. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
+    }
+
+    static final int ICONS = 13;
+
+    void iconFrame(ImageView iv, boolean on) {
+        GradientDrawable g = new GradientDrawable();
+        g.setCornerRadius(dp(16));
+        g.setColor(Color.TRANSPARENT);
+        g.setStroke(dp(3), on ? P.accent : Color.TRANSPARENT);
+        iv.setBackground(g);
+    }
+
+    /** Each icon is a launcher alias in the manifest. Turn the chosen one on and the rest off. */
+    void setAppIcon(int n) {
+        try {
+            PackageManager pm = getPackageManager();
+            String pkg = getPackageName();
+            pm.setComponentEnabledSetting(new android.content.ComponentName(pkg, pkg + ".Icon" + n),
+                    PackageManager.COMPONENT_ENABLED_STATE_ENABLED, PackageManager.DONT_KILL_APP);
+            for (int i = 0; i < ICONS; i++)
+                if (i != n) pm.setComponentEnabledSetting(new android.content.ComponentName(pkg, pkg + ".Icon" + i),
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+            prefs.edit().putInt("icon", n).apply();
+            setStatus(3, "App icon changed. The home screen can take a few seconds to update.");
+        } catch (Exception e) { setStatus(3, "Could not change the icon: " + e.getMessage()); }
     }
 
     Switch toggle(String text, String key, boolean def) {
