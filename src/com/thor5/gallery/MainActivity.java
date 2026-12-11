@@ -41,7 +41,6 @@ import android.view.WindowManager;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 import android.webkit.WebViewClient;
-import android.widget.ArrayAdapter;
 import android.widget.BaseAdapter;
 import android.widget.Button;
 import android.widget.CheckBox;
@@ -52,7 +51,6 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
-import android.widget.Spinner;
 import android.widget.Switch;
 import android.widget.TextView;
 
@@ -448,7 +446,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.7. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.8. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -1108,13 +1106,13 @@ public class MainActivity extends Activity {
     static class Src { Uri uri; String name; long size; PhoneFile file; }
 
     static final String[] FORMATS = {
-            "Rewrap only: fastest, no quality loss (try this first)",
-            "H.264 MP4: plays everywhere, best for sharing",
-            "HEVC (H.265) MP4: about half the size, newer phones"};
+            "Rewrap only (recommended first). Same video, untouched, in a clean MP4 file. Takes seconds, no quality loss.",
+            "H.264 MP4. Re-encodes the video. Plays on everything; best for texting and social media.",
+            "HEVC (H.265) MP4. Re-encodes to about half the size at similar quality. Needs a newer phone or TV to play."};
     static final int[] FPS = {0, 60, 30, 24, 15};
-    static final String[] FPS_L = {"Keep original (recommended)", "60 fps", "30 fps (standard for sharing)", "24 fps", "15 fps (smallest)"};
+    static final String[] FPS_L = {"Keep original (recommended). Smoothest, no frames dropped.", "60 fps. Very smooth, larger file.", "30 fps. The standard for sharing.", "24 fps. Movie look, a bit smaller.", "15 fps. Smallest file, choppy motion."};
     static final int[] MBPS = {0, 2, 4, 8, 12, 20};
-    static final String[] MBPS_L = {"Auto: match the original (recommended)", "2 Mbps (small, for texting)", "4 Mbps", "8 Mbps (good quality)", "12 Mbps", "20 Mbps (largest)"};
+    static final String[] MBPS_L = {"Auto (recommended). Matches the original's quality.", "2 Mbps. Small file for texting; soft detail.", "4 Mbps. Good for social media.", "8 Mbps. Good quality.", "12 Mbps. High quality.", "20 Mbps. Largest file, best detail."};
 
     void convertSelected() {
         List<Src> srcs = new ArrayList<>();
@@ -1126,13 +1124,24 @@ public class MainActivity extends Activity {
         convertDialog(srcs);
     }
 
-    Spinner spinner(String[] opts, int sel) {
-        Spinner s = new Spinner(this);
-        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, opts);
-        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
-        s.setAdapter(a);
-        s.setSelection(sel);
-        return s;
+    /** A list of options where every line wraps, so nothing is cut off. */
+    android.widget.RadioGroup radios(String[] opts, int sel) {
+        android.widget.RadioGroup g = new android.widget.RadioGroup(this);
+        for (int i = 0; i < opts.length; i++) {
+            android.widget.RadioButton r = new android.widget.RadioButton(this);
+            r.setId(1000 + i);
+            r.setText(opts[i]);
+            r.setTextSize(14);
+            r.setPadding(dp(4), dp(6), 0, dp(6));
+            g.addView(r, new android.widget.RadioGroup.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        }
+        g.check(1000 + Math.max(0, Math.min(opts.length - 1, sel)));
+        return g;
+    }
+    static int picked(android.widget.RadioGroup g) { return Math.max(0, g.getCheckedRadioButtonId() - 1000); }
+    static void enable(android.widget.RadioGroup g, boolean on) {
+        g.setAlpha(on ? 1f : 0.4f);
+        for (int i = 0; i < g.getChildCount(); i++) g.getChildAt(i).setEnabled(on);
     }
 
     static int autoBitrate(Transcoder.Spec sp, int fmt, int fps) {
@@ -1157,26 +1166,25 @@ public class MainActivity extends Activity {
         from.setText("FROM  " + first.name + (srcs.size() > 1 ? "  (+" + (srcs.size() - 1) + " more)" : "") + "\n" + sp.describe());
         v.addView(from);
         TextView l1 = new TextView(this); l1.setText("\nFormat"); l1.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l1);
-        Spinner sf = spinner(FORMATS, prefs.getInt("cFmt", 0)); v.addView(sf);
-        TextView l2 = new TextView(this); l2.setText("Frame rate"); l2.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l2);
-        Spinner sr = spinner(FPS_L, prefs.getInt("cFps", 0)); v.addView(sr);
-        TextView l3 = new TextView(this); l3.setText("Bitrate (quality and size)"); l3.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l3);
-        Spinner sb = spinner(MBPS_L, prefs.getInt("cMbps", 0)); v.addView(sb);
+        android.widget.RadioGroup sf = radios(FORMATS, prefs.getInt("cFmt", 0)); v.addView(sf);
+        TextView l2 = new TextView(this); l2.setText("\nFrame rate (re-encode only)"); l2.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l2);
+        android.widget.RadioGroup sr = radios(FPS_L, prefs.getInt("cFps", 0)); v.addView(sr);
+        TextView l3 = new TextView(this); l3.setText("\nBitrate: quality and file size (re-encode only)"); l3.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l3);
+        android.widget.RadioGroup sb = radios(MBPS_L, prefs.getInt("cMbps", 0)); v.addView(sb);
         TextView to = new TextView(this);
         v.addView(to);
 
         Runnable upd = () -> {
-            int fmt = sf.getSelectedItemPosition();
+            int fmt = picked(sf);
             boolean re = fmt != 0;
-            sr.setEnabled(re); sb.setEnabled(re);
-            sr.setAlpha(re ? 1f : 0.4f); sb.setAlpha(re ? 1f : 0.4f);
+            enable(sr, re); enable(sb, re);
             String t;
             if (!re) {
                 t = "Same video and audio, untouched, in a clean MP4 file. Same size (" + mb(sp.size) + "). Takes seconds.";
             } else {
-                int fps = FPS[sr.getSelectedItemPosition()];
+                int fps = FPS[picked(sr)];
                 if (fps > 0 && sp.fps > 0 && fps >= sp.fps - 1) fps = 0;
-                int mbps = MBPS[sb.getSelectedItemPosition()];
+                int mbps = MBPS[picked(sb)];
                 int br = mbps > 0 ? mbps * 1000000 : autoBitrate(sp, fmt, fps);
                 t = (fmt == 1 ? "H.264" : "HEVC (H.265)") + ", " + (sp.w & ~1) + "x" + (sp.h & ~1) + ", "
                         + (fps > 0 ? fps + " fps" : String.format(Locale.US, "%.4g fps (kept)", sp.fps))
@@ -1187,11 +1195,8 @@ public class MainActivity extends Activity {
             }
             to.setText("\nTO  " + convDir() + "\n" + t);
         };
-        android.widget.AdapterView.OnItemSelectedListener l = new android.widget.AdapterView.OnItemSelectedListener() {
-            public void onItemSelected(android.widget.AdapterView<?> a, View w, int i, long id) { upd.run(); }
-            public void onNothingSelected(android.widget.AdapterView<?> a) {}
-        };
-        sf.setOnItemSelectedListener(l); sr.setOnItemSelectedListener(l); sb.setOnItemSelectedListener(l);
+        android.widget.RadioGroup.OnCheckedChangeListener l = (g, id) -> upd.run();
+        sf.setOnCheckedChangeListener(l); sr.setOnCheckedChangeListener(l); sb.setOnCheckedChangeListener(l);
         upd.run();
 
         ScrollView sc = new ScrollView(this);
@@ -1201,7 +1206,7 @@ public class MainActivity extends Activity {
                 .setView(sc)
                 .setNegativeButton("Cancel", null)
                 .setPositiveButton("Convert", (d, w) -> {
-                    int fmt = sf.getSelectedItemPosition(), fi = sr.getSelectedItemPosition(), bi = sb.getSelectedItemPosition();
+                    int fmt = picked(sf), fi = picked(sr), bi = picked(sb);
                     prefs.edit().putInt("cFmt", fmt).putInt("cFps", fi).putInt("cMbps", bi).apply();
                     runConvert(srcs, fmt, FPS[fi], MBPS[bi]);
                 })
