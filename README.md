@@ -4,6 +4,8 @@
 
 An independent, free Android app for ATN Thor 5 thermal scopes. No ATN account or login needed. Contains no ATN code, logos or artwork. Not affiliated with or endorsed by ATN. Use at your own risk: it can delete files from the scope's SD card when you ask it to.
 
+**Can't log in to ATN Connect 5?** If the official app says "Something isn't right" at sign-in, or won't sign in with your ATN ID or Google, this app still gets your videos and photos off the scope. It talks straight to the scope over its own Wi-Fi and never touches ATN's servers.
+
 - Lists the recordings on the scope over its Wi-Fi, with thumbnails
 - Downloads selected or all files, resumes partial downloads
 - Convert tab: rewrap (no re-encode) or re-encode to H.264/HEVC with fps and bitrate choices; shows source and target specs
