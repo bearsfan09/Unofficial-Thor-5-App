@@ -23,6 +23,11 @@ Needs a JDK and the Android SDK (platform 35, build-tools 35.0.0). Run `./build.
 ## Install
 Download the APK from `release/` (or the Releases page), open it on your phone and allow installing from that source.
 
+## Compatibility
+- Tested on one scope: Thor 5 XD LRF 4-40x, firmware 5.3.11.1193, with a Samsung phone.
+- Needs Android 10 or newer.
+- Should work on other Thor 5 models, and probably other ATN 5-series scopes that use Connect 5, but that is untested. If you try it on another model or firmware, please open an issue saying what worked and what didn't.
+
 ## Why this exists
 The official app's sign-in stopped working for the author in late 2026, which locked them out of their own recordings. They reported it through the Play Store and the chat on ATN's website in early December 2026 and had no response as of December 11. This app was vibe coded with Claude to get the recordings back.
 

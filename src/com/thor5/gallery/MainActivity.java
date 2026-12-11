@@ -448,7 +448,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.6. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.7. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -733,6 +733,13 @@ public class MainActivity extends Activity {
         }
     }
 
+    /** Other firmware may return paths without the http://host part. */
+    static String absUrl(String p) {
+        if (p == null || p.isEmpty()) return null;
+        if (p.startsWith("http://") || p.startsWith("https://")) return p;
+        return "http://" + SCOPE_IP + (p.startsWith("/") ? "" : "/") + p;
+    }
+
     HttpURLConnection open(String url, long from) throws IOException {
         URL u = new URL(url);
         Network n = wifi;
@@ -819,8 +826,9 @@ public class MainActivity extends Activity {
                             JSONObject o = arr.getJSONObject(i);
                             Item it = new Item();
                             it.name = o.optString("name");
-                            it.path = o.optString("path");
-                            it.thumbPath = o.optString("pathThumb", null);
+                            it.path = absUrl(o.optString("path"));
+                            it.thumbPath = absUrl(o.optString("pathThumb", null));
+                            if (it.name.isEmpty() && it.path != null) it.name = it.path.substring(it.path.lastIndexOf('/') + 1);
                             it.size = o.optLong("size");
                             it.timestamp = o.optLong("timestamp");
                             it.type = o.optString("type", "VIDEO");
