@@ -169,6 +169,8 @@ public class MainActivity extends Activity {
     View[] panes = new View[4];
     int tab;
     volatile int jobTab;
+    boolean webOk, webErr;
+    int webRetries;
     final String[] tabStatus = {"", "", "", ""};
     Button bRefresh, bSelAll, bDownload, bDelete, bStop, bWifi, cRefresh, cSelAll, cConvert, cOther, cPlay, cStop;
     ScopeAdapter scopeAdapter;
@@ -344,7 +346,23 @@ public class MainActivity extends Activity {
         ws.setUseWideViewPort(true);
         ws.setBuiltInZoomControls(true);
         ws.setDisplayZoomControls(false);
-        web.setWebViewClient(new WebViewClient());
+        web.setWebViewClient(new WebViewClient() {
+            @Override public void onPageStarted(WebView v, String url, Bitmap icon) {
+                if (url != null && url.contains(SCOPE_IP)) { webErr = false; showStatus(); }
+            }
+            @Override public void onPageFinished(WebView v, String url) {
+                if (url != null && url.contains(SCOPE_IP) && !webErr) { webOk = true; webRetries = 0; }
+            }
+            @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
+                if (!req.isForMainFrame()) return;
+                webOk = false;
+                webErr = true;
+                v.loadUrl("about:blank");
+                showStatus();
+                // The phone often drops the first try while it switches Wi-Fi. Retry a couple of times.
+                if (scopeUp && webRetries < 2) { webRetries++; ui.postDelayed(() -> { if (scopeUp && !webOk) loadControls(); }, 1500); }
+            }
+        });
         panes[2] = web;
 
         panes[3] = buildSettings();
@@ -430,7 +448,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.5. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.6. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -456,7 +474,14 @@ public class MainActivity extends Activity {
     String origDir() { return prefs.getString("origDir", DEF_ORIG); }
     String convDir() { return prefs.getString("convDir", DEF_CONV); }
 
+    void loadControls() {
+        webErr = false;
+        web.loadUrl("http://" + SCOPE_IP + "/");
+        showStatus();
+    }
+
     void showTab(int n) {
+        boolean again = tab == n;
         tab = n;
         prefs.edit().putInt("tab", n).apply();
         for (int i = 0; i < 4; i++) {
@@ -464,10 +489,8 @@ public class MainActivity extends Activity {
             paint(tabs[i], i == n);
         }
         showStatus();
-        if (n == 2) {
-            String u = web.getUrl();
-            if (u == null || u.equals("about:blank") || !u.contains(SCOPE_IP)) web.loadUrl("http://" + SCOPE_IP + "/");
-        }
+        // Load the scope's page when it isn't loaded yet, or reload it when Controls is tapped again.
+        if (n == 2 && scopeUp && (again || !webOk)) { webRetries = 0; loadControls(); }
     }
 
     @Override
@@ -500,7 +523,7 @@ public class MainActivity extends Activity {
     void setStatus(int t, String s) { ui.post(() -> { tabStatus[t] = s; showStatus(); }); }
     void showStatus() {
         String s = tabStatus[tab];
-        if (tab == 2) s = scopeUp ? "" : "Connect to scope's AP Wi-Fi.";
+        if (tab == 2) s = !scopeUp ? "Connect to scope's AP Wi-Fi." : webErr ? "Couldn't load the scope's page. Tap Controls to try again." : "";
         // One line that shrinks to fit the width; only multi-line reports are allowed to wrap.
         boolean multi = s.contains("\n");
         ViewGroup.LayoutParams lp = status.getLayoutParams();
@@ -668,7 +691,7 @@ public class MainActivity extends Activity {
                 wifi = n;
                 scopeUp = up;
                 updateConn();
-                if (up && !was) ui.post(() -> { if (!busy) refresh(); });
+                if (up && !was) ui.post(() -> { if (!busy) refresh(); if (tab == 2 && !webOk) { webRetries = 0; loadControls(); } });
             }
             @Override public void onLost(Network n) {
                 if (n.equals(wifi)) {
