@@ -222,6 +222,27 @@ public class MainActivity extends Activity {
         return r;
     }
 
+    /** A gentle pulse that marks something as "tap me". Static again once the thing is fine. */
+    void pulse(View v, boolean on) {
+        Object t = v.getTag();
+        if (on == (t instanceof android.animation.Animator)) return;
+        if (!on) {
+            ((android.animation.Animator) t).cancel();
+            v.setTag(null);
+            v.setAlpha(1f); v.setScaleX(1f); v.setScaleY(1f);
+            return;
+        }
+        android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
+                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.5f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.94f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.94f));
+        a.setDuration(800);
+        a.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        a.setRepeatMode(android.animation.ValueAnimator.REVERSE);
+        a.start();
+        v.setTag(a);
+    }
+
     void en(View v, boolean e) { v.setEnabled(e); v.setAlpha(e ? 1f : 0.4f); }
 
     TextView label(String s, int size, boolean bold) {
@@ -349,7 +370,7 @@ public class MainActivity extends Activity {
                 if (url != null && url.contains(SCOPE_IP)) { webErr = false; showStatus(); }
             }
             @Override public void onPageFinished(WebView v, String url) {
-                if (url != null && url.contains(SCOPE_IP) && !webErr) { webOk = true; webRetries = 0; }
+                if (url != null && url.contains(SCOPE_IP) && !webErr) { webOk = true; webRetries = 0; showStatus(); }
             }
             @Override public void onReceivedError(WebView v, android.webkit.WebResourceRequest req, android.webkit.WebResourceError err) {
                 if (!req.isForMainFrame()) return;
@@ -446,7 +467,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.8. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.9. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -502,6 +523,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         cancel = true;
+        pulse(chip, false); pulse(tabs[2], false);
         try { if (netCb != null) cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
         try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
         exec.shutdownNow();
@@ -539,6 +561,8 @@ public class MainActivity extends Activity {
         status.setText(s);
         status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
         if (busy && tab != jobTab) bar.setVisibility(View.GONE);
+        pulse(chip, !scopeUp);
+        pulse(tabs[2], tab == 2 && scopeUp && !webOk);
     }
 
     void setProgress(long done, long total) {
@@ -573,12 +597,13 @@ public class MainActivity extends Activity {
 
     void updateConn() {
         ui.post(() -> {
-            chip.setText(scopeUp ? "● Connected" : "● Not connected");
+            chip.setText(scopeUp ? "● Connected" : "● Not connected, tap");
             GradientDrawable g = new GradientDrawable();
             g.setCornerRadius(dp(20));
             g.setColor(scopeUp ? 0xFF1E8E3E : 0xFFC62828);
             chip.setBackground(g);
             if (!scopeUp && !busy) tabStatus[0] = "Connect to scope's AP Wi-Fi.";
+            if (!scopeUp) webOk = false;
             showStatus();
             updateButtons();
         });
