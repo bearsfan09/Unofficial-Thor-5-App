@@ -1,5 +1,7 @@
 # Unofficial Thor 5 App - compatible with ATN
 
+<img src="icon.png" width="120" alt="App icon">
+
 An independent, free Android app for ATN Thor 5 thermal scopes. No ATN account or login needed. Contains no ATN code, logos or artwork. Not affiliated with or endorsed by ATN. Use at your own risk: it can delete files from the scope's SD card when you ask it to.
 
 - Lists the recordings on the scope over its Wi-Fi, with thumbnails
