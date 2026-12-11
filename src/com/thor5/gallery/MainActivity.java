@@ -563,26 +563,29 @@ public class MainActivity extends Activity {
         s.addView(label("Changes the icon on your home screen. It can take a few seconds to show, and the app may close once.", 12, false));
         final ImageView[] icons = new ImageView[ICONS];
         int curIcon = Math.max(0, Math.min(ICONS - 1, prefs.getInt("icon", 0)));
-        for (int i = 0; i < ICONS; i += 5) {
+        // Icon 4 was retired from the picker. Its launcher alias stays so nobody is left without an icon.
+        java.util.ArrayList<Integer> show = new java.util.ArrayList<>();
+        for (int i = 0; i < ICONS; i++) if (i != 4) show.add(i);
+        for (int i = 0; i < show.size(); i += 5) {
             LinearLayout r = new LinearLayout(this);
             for (int j = i; j < i + 5; j++) {
                 LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 lp.setMargins(dp(3), dp(3), dp(3), dp(3));
-                if (j >= ICONS) { r.addView(new View(this), lp); continue; }
-                final int n = j;
+                if (j >= show.size()) { r.addView(new View(this), lp); continue; }
+                final int n = show.get(j);
                 ImageView iv = new ImageView(this);
                 iv.setImageResource(getResources().getIdentifier(n == 0 ? "ic_launcher" : "ic_" + n, "mipmap", getPackageName()));
                 iv.setAdjustViewBounds(true);
                 iv.setPadding(dp(5), dp(5), dp(5), dp(5));
-                iv.setContentDescription("App icon " + (n + 1));
+                iv.setContentDescription("App icon " + (j + 1));
                 iconFrame(iv, n == curIcon);
                 press(iv);
                 iv.setOnClickListener(v -> {
                     haptic(v);
                     setAppIcon(n);
-                    for (int k = 0; k < ICONS; k++) iconFrame(icons[k], k == n);
+                    for (int k = 0; k < ICONS; k++) if (icons[k] != null) iconFrame(icons[k], k == n);
                 });
-                icons[j] = iv;
+                icons[n] = iv;
                 r.addView(iv, lp);
             }
             s.addView(r);
@@ -620,7 +623,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.18. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.19. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
