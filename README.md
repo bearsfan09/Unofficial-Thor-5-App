@@ -11,6 +11,14 @@ An independent, free Android app for ATN Thor 5 thermal scopes. No ATN account o
 - "Scope controls" tab shows the scope's own settings page (http://192.168.42.1)
 - Settings: originals and converted folders (default Movies/Thor5 Originals and Movies/Thor5), 30 themes
 
+## Screenshots
+
+| Scope | Convert | Convert options | Controls |
+|:---:|:---:|:---:|:---:|
+| <img src="screenshots/1-scope.jpg" width="190" alt="Scope tab listing recordings on the scope"> | <img src="screenshots/2-convert.jpg" width="190" alt="Convert tab listing videos on the phone"> | <img src="screenshots/3-convert-options.jpg" width="190" alt="Convert options with format, frame rate and bitrate"> | <img src="screenshots/4-controls.jpg" width="190" alt="The scope's own control page inside the app"> |
+| **Themes** | **Settings** | **Woodland theme** | **Not connected** |
+| <img src="screenshots/5-themes.jpg" width="190" alt="Theme picker with 30 looks"> | <img src="screenshots/6-settings.jpg" width="190" alt="Folder and auto delete settings"> | <img src="screenshots/7-convert-woodland.jpg" width="190" alt="Convert tab in the Woodland theme"> | <img src="screenshots/8-not-connected.jpg" width="190" alt="Scope tab before joining the scope's Wi-Fi"> |
+
 ## Use
 1. On the scope: Wireless > Wifi Mode = AP.
 2. Join the scope's Wi-Fi on the phone (password atnsmarthd). Choose to stay connected without internet.
@@ -26,7 +34,8 @@ Needs a JDK and the Android SDK (platform 35, build-tools 35.0.0). Run `./build.
 Download the APK from `release/` (or the Releases page), open it on your phone and allow installing from that source.
 
 ## Compatibility
-- Tested on one scope: Thor 5 XD LRF 4-40x, firmware 5.3.11.1193, with a Samsung phone.
+- Tested on one scope: Thor 5 XD LRF 4-40x, firmware 5.3.11.1193 (the factory firmware, never updated), with a Samsung phone.
+- May not work with every firmware. Newer or older firmware could change the Wi-Fi commands, and that has not been tested.
 - Needs Android 10 or newer.
 - Should work on other Thor 5 models, and probably other ATN 5-series scopes that use Connect 5, but that is untested. If you try it on another model or firmware, please open an issue saying what worked and what didn't.
 
