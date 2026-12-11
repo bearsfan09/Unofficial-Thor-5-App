@@ -189,7 +189,15 @@ public class MainActivity extends Activity {
     }
 
     void paint(Button b, boolean primary) {
-        b.setBackground(shape(P, primary ? P.accent : P.card, P.outline && !primary));
+        GradientDrawable g = shape(P, primary ? P.accent : P.card, P.outline && !primary);
+        if (primary) {
+            g.setOrientation(GradientDrawable.Orientation.TL_BR);
+            g.setColors(new int[]{mix(P.accent, Color.WHITE, 0.28f), P.accent, mix(P.accent, Color.BLACK, 0.12f)});
+        } else if (!P.outline) {
+            g.setOrientation(GradientDrawable.Orientation.TOP_BOTTOM);
+            g.setColors(new int[]{mix(P.card, P.text, 0.05f), P.card});
+        }
+        b.setBackground(g);
         b.setTextColor(primary ? P.onAccent : P.text);
     }
 
@@ -205,9 +213,22 @@ public class MainActivity extends Activity {
         b.setPadding(dp(4), 0, dp(4), 0);
         b.setMinHeight(0); b.setMinimumHeight(0); b.setMinWidth(0); b.setMinimumWidth(0);
         b.setStateListAnimator(null);
-        b.setOnClickListener(l);
+        b.setOnClickListener(v -> { haptic(v); l.onClick(v); });
+        press(b);
         paint(b, false);
         return b;
+    }
+
+    /** Buttons dip slightly while pressed. */
+    void press(View b) {
+        b.setOnTouchListener((v, e) -> {
+            if (!anim() || v.getTag() instanceof android.animation.Animator) return false;
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN) v.animate().scaleX(0.94f).scaleY(0.94f).setDuration(70).start();
+            else if (a == android.view.MotionEvent.ACTION_UP || a == android.view.MotionEvent.ACTION_CANCEL)
+                v.animate().scaleX(1f).scaleY(1f).setDuration(140).setInterpolator(new android.view.animation.OvershootInterpolator(3f)).start();
+            return false;
+        });
     }
 
     /** A row of equal-size buttons. */
@@ -220,6 +241,47 @@ public class MainActivity extends Activity {
             r.addView(b, lp);
         }
         return r;
+    }
+
+    boolean anim() { return prefs.getBoolean("anim", true); }
+    void haptic(View v) {
+        if (prefs.getBoolean("haptic", true)) v.performHapticFeedback(android.view.HapticFeedbackConstants.VIRTUAL_KEY);
+    }
+    static int mix(int a, int b, float t) {
+        return Color.rgb((int) (Color.red(a) + (Color.red(b) - Color.red(a)) * t),
+                (int) (Color.green(a) + (Color.green(b) - Color.green(a)) * t),
+                (int) (Color.blue(a) + (Color.blue(b) - Color.blue(a)) * t));
+    }
+
+    /** The app's own mark: a scope reticle with a 5 in the middle. */
+    static class Logo extends android.graphics.drawable.Drawable {
+        final android.graphics.Paint p = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final int ring, five; int alpha = 255;
+        Logo(int ring, int five) { this.ring = ring; this.five = five; }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            float s = Math.min(b.width(), b.height()), cx = b.exactCenterX(), cy = b.exactCenterY(), r = s * 0.42f;
+            p.setShader(null);
+            p.setStyle(android.graphics.Paint.Style.STROKE);
+            p.setStrokeCap(android.graphics.Paint.Cap.ROUND);
+            p.setColor(ring); p.setAlpha(alpha);
+            p.setStrokeWidth(s * 0.07f);
+            c.drawCircle(cx, cy, r, p);
+            p.setStrokeWidth(s * 0.05f);
+            float in = r * 0.62f, out = r * 1.16f;
+            c.drawLine(cx - out, cy, cx - in, cy, p); c.drawLine(cx + in, cy, cx + out, cy, p);
+            c.drawLine(cx, cy - out, cx, cy - in, p); c.drawLine(cx, cy + in, cx, cy + out, p);
+            p.setStyle(android.graphics.Paint.Style.FILL);
+            p.setColor(five); p.setAlpha(alpha);
+            p.setTypeface(Typeface.create(Typeface.DEFAULT_BOLD, Typeface.BOLD));
+            p.setTextAlign(android.graphics.Paint.Align.CENTER);
+            p.setTextSize(r * 1.05f);
+            android.graphics.Paint.FontMetrics fm = p.getFontMetrics();
+            c.drawText("5", cx, cy - (fm.ascent + fm.descent) / 2, p);
+        }
+        @Override public void setAlpha(int a) { alpha = a; }
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
     }
 
     /** A thin border with a light that travels around it. */
@@ -258,6 +320,7 @@ public class MainActivity extends Activity {
 
     /** Pulse plus a travelling border light: marks something as "tap me". Static again once the thing is fine. */
     void pulse(View v, boolean on, int radiusDp) {
+        on = on && anim();
         Object t = v.getTag();
         if (on == (t instanceof android.animation.Animator)) return;
         if (!on) {
@@ -323,6 +386,11 @@ public class MainActivity extends Activity {
         // Header: title + connection light
         LinearLayout head = new LinearLayout(this);
         head.setGravity(Gravity.CENTER_VERTICAL);
+        ImageView logo = new ImageView(this);
+        logo.setImageDrawable(new Logo(P.accent, P.text));
+        LinearLayout.LayoutParams llp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        llp.rightMargin = dp(6);
+        head.addView(logo, llp);
         TextView title = new TextView(this);
         title.setText("Unofficial Thor 5 App");
         title.setMaxLines(1);
@@ -339,13 +407,19 @@ public class MainActivity extends Activity {
         chip.setTypeface(Typeface.DEFAULT_BOLD);
         chip.setTextColor(Color.WHITE);
         chip.setPadding(dp(12), dp(6), dp(12), dp(6));
-        chip.setOnClickListener(v -> openWifi());
+        chip.setOnClickListener(v -> { haptic(v); openWifi(); });
         head.addView(chip);
         root.addView(head);
 
         String[] names = {"Scope", "Convert", "Controls", "Settings"};
         for (int i = 0; i < 4; i++) { final int n = i; tabs[i] = mkButton(names[i], v -> showTab(n)); }
         root.addView(row(tabs));
+        View line = new View(this);
+        GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{P.accent, mix(P.accent, P.bg, 0.5f), P.bg});
+        line.setBackground(lg);
+        LinearLayout.LayoutParams lnp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(2));
+        lnp.setMargins(dp(3), dp(2), dp(3), dp(4));
+        root.addView(line, lnp);
 
         status = new TextView(this);
         status.setTextColor(P.sub);
@@ -360,6 +434,13 @@ public class MainActivity extends Activity {
         root.addView(bar);
 
         FrameLayout body = new FrameLayout(this);
+        // Faint reticle watermark behind the lists, so an empty screen isn't blank.
+        ImageView mark = new ImageView(this);
+        Logo wm = new Logo(P.sub, P.sub);
+        wm.setAlpha(Color.luminance(P.bg) > 0.5f ? 34 : 26);
+        mark.setImageDrawable(wm);
+        FrameLayout.LayoutParams mlp = new FrameLayout.LayoutParams(dp(240), dp(240), Gravity.CENTER);
+        body.addView(mark, mlp);
         root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
         // ---- Scope tab
@@ -376,7 +457,7 @@ public class MainActivity extends Activity {
         ListView sl = new ListView(this);
         scopeAdapter = new ScopeAdapter();
         sl.setAdapter(scopeAdapter);
-        sl.setOnItemClickListener((pp, v, pos, id) -> { items.get(pos).checked ^= true; scopeAdapter.notifyDataSetChanged(); });
+        sl.setOnItemClickListener((pp, v, pos, id) -> { haptic(v); items.get(pos).checked ^= true; scopeAdapter.notifyDataSetChanged(); });
         sl.setOnItemLongClickListener((pp, v, pos, id) -> { Item it = items.get(pos); if (it.orig != null) play(it.orig.uri); return true; });
         sp.addView(sl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         panes[0] = sp;
@@ -395,7 +476,7 @@ public class MainActivity extends Activity {
         ListView pl = new ListView(this);
         phoneAdapter = new PhoneAdapter();
         pl.setAdapter(phoneAdapter);
-        pl.setOnItemClickListener((pp, v, pos, id) -> { phone.get(pos).checked ^= true; phoneAdapter.notifyDataSetChanged(); });
+        pl.setOnItemClickListener((pp, v, pos, id) -> { haptic(v); phone.get(pos).checked ^= true; phoneAdapter.notifyDataSetChanged(); });
         pl.setOnItemLongClickListener((pp, v, pos, id) -> { play(phone.get(pos).uri); return true; });
         cp.addView(pl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         panes[1] = cp;
@@ -444,6 +525,7 @@ public class MainActivity extends Activity {
 
     View buildSettings() {
         ScrollView sv = new ScrollView(this);
+        sv.setBackgroundColor(P.bg);
         LinearLayout s = new LinearLayout(this);
         s.setOrientation(LinearLayout.VERTICAL);
         sv.addView(s);
@@ -470,16 +552,11 @@ public class MainActivity extends Activity {
         lockWhenBusy.add(save); lockWhenBusy.add(reset);
 
         s.addView(label("Auto delete", 16, true));
-        Switch del = new Switch(this);
-        del.setText("After a download is safely on the phone, delete that file from the scope's SD card");
-        del.setTextColor(P.text);
-        del.setChecked(prefs.getBoolean("delAfter", false));
-        del.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("delAfter", on).apply());
-        del.setPadding(dp(3), dp(6), dp(3), dp(6));
-        int[][] st = {{android.R.attr.state_checked}, {}};
-        del.setThumbTintList(new ColorStateList(st, new int[]{P.accent, P.sub}));
-        del.setTrackTintList(new ColorStateList(st, new int[]{(P.accent & 0x00FFFFFF) | 0x80000000, (P.sub & 0x00FFFFFF) | 0x66000000}));
-        s.addView(del);
+        s.addView(toggle("After a download is safely on the phone, delete that file from the scope's SD card", "delAfter", false));
+
+        s.addView(label("Feel", 16, true));
+        s.addView(toggle("Animations (tab slides, button press, pulsing buttons)", "anim", true));
+        s.addView(toggle("Vibrate lightly on taps", "haptic", true));
 
         s.addView(label("Look", 16, true));
         int cur = prefs.getInt("theme", 0);
@@ -500,7 +577,9 @@ public class MainActivity extends Activity {
                 GradientDrawable inner = shape(q, q.accent, false);
                 inner.setStroke(dp(5), q.bg);
                 sw.setBackground(inner);
+                press(sw);
                 sw.setOnClickListener(v -> {
+                    haptic(v);
                     if (busy) { setStatus(3, "Wait for the current job to finish, then change the look."); return; }
                     prefs.edit().putInt("theme", n).apply();
                     recreate();
@@ -511,8 +590,21 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.11. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.12. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
+    }
+
+    Switch toggle(String text, String key, boolean def) {
+        Switch sw = new Switch(this);
+        sw.setText(text);
+        sw.setTextColor(P.text);
+        sw.setChecked(prefs.getBoolean(key, def));
+        sw.setOnCheckedChangeListener((c, on) -> { prefs.edit().putBoolean(key, on).apply(); haptic(c); showStatus(); });
+        sw.setPadding(dp(3), dp(8), dp(3), dp(8));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        sw.setThumbTintList(new ColorStateList(st, new int[]{P.accent, P.sub}));
+        sw.setTrackTintList(new ColorStateList(st, new int[]{(P.accent & 0x00FFFFFF) | 0x80000000, (P.sub & 0x00FFFFFF) | 0x66000000}));
+        return sw;
     }
 
     EditText edit(String v) {
@@ -545,11 +637,20 @@ public class MainActivity extends Activity {
 
     void showTab(int n) {
         boolean again = tab == n;
+        int from = tab;
         tab = n;
         prefs.edit().putInt("tab", n).apply();
         for (int i = 0; i < 4; i++) {
+            panes[i].animate().cancel();
+            panes[i].setAlpha(1f); panes[i].setTranslationX(0f);
             panes[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
             paint(tabs[i], i == n);
+        }
+        if (!again && anim() && panes[n].isLaidOut()) {
+            panes[n].setAlpha(0f);
+            panes[n].setTranslationX(dp(n > from ? 28 : -28));
+            panes[n].animate().alpha(1f).translationX(0f).setDuration(190)
+                    .setInterpolator(new android.view.animation.DecelerateInterpolator()).start();
         }
         // On its own tab, the Controls button doubles as a refresh button and says so.
         if (n == 2) {
@@ -677,7 +778,11 @@ public class MainActivity extends Activity {
             cb.setButtonTintList(ColorStateList.valueOf(P.accent));
             ImageView iv = new ImageView(this);
             iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
-            iv.setBackgroundColor(P.card);
+            GradientDrawable tb = new GradientDrawable();
+            tb.setColor(P.card);
+            tb.setCornerRadius(dp(Math.min(P.radius, 10)));
+            iv.setBackground(tb);
+            iv.setClipToOutline(true);
             LinearLayout txt = new LinearLayout(this);
             txt.setOrientation(LinearLayout.VERTICAL);
             txt.setPadding(dp(10), 0, 0, 0);
