@@ -1,1 +1,30 @@
-# Unofficial-Thor-5-App
+# Unofficial Thor 5 App - compatible with ATN
+
+An independent, free Android app for ATN Thor 5 thermal scopes. No ATN account or login needed. Contains no ATN code, logos or artwork. Not affiliated with or endorsed by ATN. Use at your own risk: it can delete files from the scope's SD card when you ask it to.
+
+- Lists the recordings on the scope over its Wi-Fi, with thumbnails
+- Downloads selected or all files, resumes partial downloads
+- Convert tab: rewrap (no re-encode) or re-encode to H.264/HEVC with fps and bitrate choices; shows source and target specs
+- Optional delete from the scope's SD card after a file is safely saved, or delete selected files (with a confirmation)
+- "Scope controls" tab shows the scope's own settings page (http://192.168.42.1)
+- Settings: originals and converted folders (default Movies/Thor5 Originals and Movies/Thor5), 30 themes
+
+## Use
+1. On the scope: Wireless > Wifi Mode = AP.
+2. Join the scope's Wi-Fi on the phone (password atnsmarthd). Choose to stay connected without internet.
+3. Open the app. It pins itself to the Wi-Fi so it works even with mobile data on.
+
+## How it talks to the scope
+It uses the scope's own plain, unencrypted Wi-Fi commands. They are written up in [PROTOCOL.md](PROTOCOL.md) so anyone can build on them.
+
+## Build
+Needs a JDK and the Android SDK (platform 35, build-tools 35.0.0). Run `./build.sh`. No Gradle.
+
+## Install
+Download the APK from `release/` (or the Releases page), open it on your phone and allow installing from that source.
+
+## Why this exists
+The official app's sign-in stopped working for the author in late 2026, which locked them out of their own recordings. This app was vibe coded with Claude to get them back.
+
+## License
+CC0 1.0 (public domain dedication), see [LICENSE](LICENSE). Use it however you like.

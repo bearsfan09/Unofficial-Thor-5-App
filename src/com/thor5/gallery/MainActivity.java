@@ -1,0 +1,1268 @@
+package com.thor5.gallery;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ContentUris;
+import android.content.ContentValues;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
+import android.content.res.ColorStateList;
+import android.database.Cursor;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.Color;
+import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.LinkAddress;
+import android.net.LinkProperties;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.os.ParcelFileDescriptor;
+import android.provider.MediaStore;
+import android.provider.OpenableColumns;
+import android.provider.Settings;
+import android.text.TextUtils;
+import android.text.format.DateFormat;
+import android.util.Size;
+import android.view.Gravity;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.WindowManager;
+import android.webkit.WebSettings;
+import android.webkit.WebView;
+import android.webkit.WebViewClient;
+import android.widget.ArrayAdapter;
+import android.widget.BaseAdapter;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ListView;
+import android.widget.ProgressBar;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.Switch;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.DataInputStream;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.InetSocketAddress;
+import java.net.Socket;
+import java.net.URL;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Date;
+import java.util.HashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Unofficial gallery for ATN Thor 5 scopes.
+ * Scope tab: list / download / delete recordings over the scope's Wi-Fi (gallery service, TCP 3450).
+ * Convert tab: rewrap or re-encode downloaded videos so the phone gallery plays them.
+ * Never touches control port 3425.
+ */
+public class MainActivity extends Activity {
+    static final String SCOPE_IP = "192.168.42.1";
+    static final int GALLERY_PORT = 3450;
+    static final int REQ_PICK = 42, REQ_PERM = 43;
+    static final String DEF_ORIG = "Movies/Thor5 Originals", DEF_CONV = "Movies/Thor5";
+    /** Older download locations that are also shown as originals. */
+    static final String[] LEGACY_ORIG = {"Download/thor5-videos", "Download/Thor5"};
+
+    // ---------------------------------------------------------------- themes
+
+    static class Pal {
+        final String name; final int bg, card, text, sub, accent, onAccent, radius; final boolean outline;
+        Pal(String n, int bg, int card, int text, int sub, int accent, int onAccent, int radius, boolean outline) {
+            name = n; this.bg = bg; this.card = card; this.text = text; this.sub = sub;
+            this.accent = accent; this.onAccent = onAccent; this.radius = radius; this.outline = outline;
+        }
+    }
+    static Pal p(String n, int bg, int card, int text, int sub, int accent, int onAccent, int radius, boolean outline) {
+        return new Pal(n, 0xFF000000 | bg, 0xFF000000 | card, 0xFF000000 | text, 0xFF000000 | sub, 0xFF000000 | accent, 0xFF000000 | onAccent, radius, outline);
+    }
+    static final Pal[] PALS = {
+            p("Midnight", 0x121316, 0x23252B, 0xFFFFFF, 0x9A9DA6, 0x3D7BFF, 0xFFFFFF, 24, false),
+            p("Thermal", 0x14061F, 0x2A1140, 0xFFFFFF, 0xC9A6E8, 0xFF4FD8, 0x1A0026, 14, false),
+            p("White Hot", 0xF4F4F4, 0xFFFFFF, 0x111111, 0x666666, 0x111111, 0xFFFFFF, 6, false),
+            p("Black Hot", 0x000000, 0x1A1A1A, 0xFFFFFF, 0x8C8C8C, 0xFFFFFF, 0x000000, 6, false),
+            p("Ironbow", 0x12061A, 0x2B0F3A, 0xFFE9B0, 0xD9A066, 0xFF8A00, 0x1A0A00, 12, false),
+            p("Night Vision", 0x020A02, 0x0A1F0A, 0x7CFF6B, 0x3FA33A, 0x39FF14, 0x021002, 2, true),
+            p("Red Light", 0x0A0000, 0x1F0505, 0xFF5A4D, 0xA83A32, 0xFF2A1A, 0x000000, 8, true),
+            p("Hunter Orange", 0x16130F, 0x2A241C, 0xFFF3E6, 0xB3A28E, 0xFF6A00, 0x1A0B00, 10, false),
+            p("Woodland", 0x1B2117, 0x2D3625, 0xE9E6D5, 0x9BA387, 0x8DA34B, 0x141A0D, 8, false),
+            p("Desert Tan", 0xE9DFC9, 0xF6EFDF, 0x3B3222, 0x7A6C52, 0x8A6A2F, 0xFFFFFF, 10, false),
+            p("Coyote", 0x2B241A, 0x3D3426, 0xF1E6D0, 0xB5A584, 0xC9A45C, 0x241C0E, 4, false),
+            p("OD Green", 0x23281C, 0x353C2A, 0xE4E8D4, 0x9DA587, 0xB6C36A, 0x1B2010, 0, false),
+            p("Gunmetal", 0x1C1F23, 0x2C3138, 0xE6EAF0, 0x8E97A3, 0x7FA6C9, 0x0F1418, 6, false),
+            p("Steel Blue", 0x0F1B2A, 0x1B2C42, 0xEAF2FF, 0x8FA6C4, 0x4DA3FF, 0x06121F, 16, false),
+            p("Arctic", 0xEEF4F8, 0xFFFFFF, 0x12202B, 0x5C7385, 0x0A84C6, 0xFFFFFF, 18, false),
+            p("Snow", 0xFFFFFF, 0xF0F1F3, 0x1C1C1E, 0x6E6E73, 0x007AFF, 0xFFFFFF, 14, false),
+            p("Paper", 0xFAF7F0, 0xFFFFFF, 0x2B2A27, 0x77736A, 0xB5472F, 0xFFFFFF, 4, true),
+            p("Blaze Pink", 0x1A0F16, 0x2E1A27, 0xFFEAF4, 0xC495AE, 0xFF3D8B, 0xFFFFFF, 24, false),
+            p("Sunset", 0x1F1020, 0x361B33, 0xFFE8D6, 0xC9A08F, 0xFF7847, 0x24100A, 20, false),
+            p("Ocean", 0x06161C, 0x0D2A33, 0xE2FAFF, 0x7FB3BF, 0x00C2D1, 0x00181B, 20, false),
+            p("Forest", 0x0C1A12, 0x16301F, 0xE6F5EA, 0x86AD92, 0x34C46B, 0x04140A, 12, false),
+            p("Amber Terminal", 0x0B0700, 0x1C1300, 0xFFB000, 0xA87400, 0xFFB000, 0x0B0700, 0, true),
+            p("Cyber", 0x0A0A14, 0x16162B, 0xE8F7FF, 0x7F8CB8, 0x00F0FF, 0x001318, 0, true),
+            p("Synthwave", 0x1A1033, 0x2C1B52, 0xFDE7FF, 0xB493D6, 0xF72585, 0xFFFFFF, 16, false),
+            p("Bears", 0x0B162A, 0x14233F, 0xFFFFFF, 0x9AA7BD, 0xC83803, 0xFFFFFF, 10, false),
+            p("Crimson", 0x170608, 0x2B0D11, 0xFFECEE, 0xC08A90, 0xD7263D, 0xFFFFFF, 8, false),
+            p("Gold", 0x14120B, 0x262214, 0xFFF8DC, 0xB5A46C, 0xE6B422, 0x1A1400, 12, false),
+            p("Slate Mono", 0x2A2D32, 0x3A3E45, 0xF2F3F5, 0xA9AEB6, 0xD0D4DA, 0x1A1C20, 30, false),
+            p("High Contrast", 0x000000, 0x000000, 0xFFFFFF, 0xFFFFFF, 0xFFE600, 0x000000, 0, true),
+            p("Lavender", 0xF3EEFA, 0xFFFFFF, 0x2A2140, 0x756A91, 0x7B4FD6, 0xFFFFFF, 22, false),
+    };
+    Pal P;
+
+    // ---------------------------------------------------------------- data
+
+    static class PhoneFile {
+        Uri uri; String name, rel; long size; boolean converted, checked; Bitmap thumb; String state = "";
+        String path() { return rel + name; }
+    }
+    static class Item {
+        String name, path, thumbPath, type; long size, timestamp; boolean checked; Bitmap thumb; String state = "";
+        PhoneFile orig; String convPath;
+    }
+
+    final List<Item> items = new ArrayList<>();
+    final List<PhoneFile> phone = new ArrayList<>();
+    final Handler ui = new Handler(Looper.getMainLooper());
+    final ExecutorService exec = Executors.newSingleThreadExecutor(); // one job, one scope connection at a time
+
+    ConnectivityManager cm;
+    ConnectivityManager.NetworkCallback netCb;
+    volatile Network wifi;
+    volatile boolean scopeUp, cancel, busy;
+    SharedPreferences prefs;
+
+    TextView status, chip;
+    ProgressBar bar;
+    Button[] tabs = new Button[4];
+    View[] panes = new View[4];
+    int tab;
+    volatile int jobTab;
+    final String[] tabStatus = {"", "", "", ""};
+    Button bRefresh, bSelAll, bDownload, bDelete, bStop, bWifi, cRefresh, cSelAll, cConvert, cOther, cPlay, cStop;
+    ScopeAdapter scopeAdapter;
+    PhoneAdapter phoneAdapter;
+    WebView web;
+    final List<View> lockWhenBusy = new ArrayList<>();
+
+    // ---------------------------------------------------------------- styling helpers
+
+    int dp(int v) { return (int) (v * getResources().getDisplayMetrics().density + 0.5f); }
+
+    GradientDrawable shape(Pal q, int fill, boolean stroke) {
+        GradientDrawable g = new GradientDrawable();
+        g.setColor(fill);
+        g.setCornerRadius(dp(q.radius));
+        if (stroke) g.setStroke(dp(1) + 1, q.accent);
+        return g;
+    }
+
+    void paint(Button b, boolean primary) {
+        b.setBackground(shape(P, primary ? P.accent : P.card, P.outline && !primary));
+        b.setTextColor(primary ? P.onAccent : P.text);
+    }
+
+    Button mkButton(String t, View.OnClickListener l) {
+        Button b = new Button(this);
+        b.setText(t);
+        b.setAllCaps(false);
+        b.setTextSize(13);
+        b.setMaxLines(1);
+        b.setAutoSizeTextTypeUniformWithConfiguration(8, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        b.setEllipsize(TextUtils.TruncateAt.END);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(4), 0, dp(4), 0);
+        b.setMinHeight(0); b.setMinimumHeight(0); b.setMinWidth(0); b.setMinimumWidth(0);
+        b.setStateListAnimator(null);
+        b.setOnClickListener(l);
+        paint(b, false);
+        return b;
+    }
+
+    /** A row of equal-size buttons. */
+    LinearLayout row(Button... bs) {
+        LinearLayout r = new LinearLayout(this);
+        r.setBaselineAligned(false);
+        for (Button b : bs) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(40), 1f);
+            lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+            r.addView(b, lp);
+        }
+        return r;
+    }
+
+    void en(View v, boolean e) { v.setEnabled(e); v.setAlpha(e ? 1f : 0.4f); }
+
+    TextView label(String s, int size, boolean bold) {
+        TextView t = new TextView(this);
+        t.setText(s);
+        t.setTextSize(size);
+        t.setTextColor(bold ? P.text : P.sub);
+        if (bold) t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(3), dp(10), dp(3), dp(4));
+        return t;
+    }
+
+    // ---------------------------------------------------------------- UI
+
+    @Override
+    protected void onCreate(Bundle b) {
+        super.onCreate(b);
+        prefs = getSharedPreferences("thor5", MODE_PRIVATE);
+        P = PALS[Math.max(0, Math.min(PALS.length - 1, prefs.getInt("theme", 0)))];
+        boolean light = Color.luminance(P.bg) > 0.5f;
+        getWindow().getDecorView().setSystemUiVisibility(light
+                ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        getWindow().setBackgroundDrawable(new ColorDrawable(P.bg));
+
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(P.bg);
+        root.setOnApplyWindowInsetsListener((v, ins) -> {
+            v.setPadding(dp(8) + ins.getSystemWindowInsetLeft(), dp(8) + ins.getSystemWindowInsetTop(),
+                    dp(8) + ins.getSystemWindowInsetRight(), dp(8) + ins.getSystemWindowInsetBottom());
+            return ins.consumeSystemWindowInsets();
+        });
+
+        // Header: title + connection light
+        LinearLayout head = new LinearLayout(this);
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = new TextView(this);
+        title.setText("Unofficial Thor 5 App");
+        title.setMaxLines(1);
+        title.setAutoSizeTextTypeUniformWithConfiguration(10, 20, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTextColor(P.text);
+        title.setPadding(dp(3), 0, 0, 0);
+        title.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams tlp = new LinearLayout.LayoutParams(0, dp(32), 1f);
+        tlp.rightMargin = dp(8);
+        head.addView(title, tlp);
+        chip = new TextView(this);
+        chip.setTextSize(13);
+        chip.setTypeface(Typeface.DEFAULT_BOLD);
+        chip.setTextColor(Color.WHITE);
+        chip.setPadding(dp(12), dp(6), dp(12), dp(6));
+        chip.setOnClickListener(v -> openWifi());
+        head.addView(chip);
+        root.addView(head);
+
+        String[] names = {"Scope", "Convert", "Controls", "Settings"};
+        for (int i = 0; i < 4; i++) { final int n = i; tabs[i] = mkButton(names[i], v -> showTab(n)); }
+        root.addView(row(tabs));
+
+        status = new TextView(this);
+        status.setTextColor(P.sub);
+        status.setTextSize(13);
+        status.setPadding(dp(3), 0, dp(3), 0);
+        status.setGravity(Gravity.CENTER_VERTICAL);
+        root.addView(status);
+        bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
+        bar.setMax(1000);
+        bar.setProgressTintList(ColorStateList.valueOf(P.accent));
+        bar.setVisibility(View.GONE);
+        root.addView(bar);
+
+        FrameLayout body = new FrameLayout(this);
+        root.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+
+        // ---- Scope tab
+        LinearLayout sp = new LinearLayout(this);
+        sp.setOrientation(LinearLayout.VERTICAL);
+        bRefresh = mkButton("Refresh", v -> refresh());
+        bSelAll = mkButton("Select all", v -> { boolean all = true; for (Item it : items) all &= it.checked; for (Item it : items) it.checked = !all; scopeAdapter.notifyDataSetChanged(); });
+        bDownload = mkButton("Download", v -> download());
+        bDelete = mkButton("Delete from scope", v -> confirmDelete());
+        bStop = mkButton("Stop", v -> stop());
+        bWifi = mkButton("Wi-Fi settings", v -> openWifi());
+        sp.addView(row(bRefresh, bSelAll, bDownload));
+        sp.addView(row(bDelete, bStop, bWifi));
+        ListView sl = new ListView(this);
+        scopeAdapter = new ScopeAdapter();
+        sl.setAdapter(scopeAdapter);
+        sl.setOnItemClickListener((pp, v, pos, id) -> { items.get(pos).checked ^= true; scopeAdapter.notifyDataSetChanged(); });
+        sl.setOnItemLongClickListener((pp, v, pos, id) -> { Item it = items.get(pos); if (it.orig != null) play(it.orig.uri); return true; });
+        sp.addView(sl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        panes[0] = sp;
+
+        // ---- Convert tab
+        LinearLayout cp = new LinearLayout(this);
+        cp.setOrientation(LinearLayout.VERTICAL);
+        cRefresh = mkButton("Refresh", v -> refresh());
+        cSelAll = mkButton("Select all", v -> { boolean all = true; for (PhoneFile f : phone) all &= f.checked; for (PhoneFile f : phone) f.checked = !all; phoneAdapter.notifyDataSetChanged(); });
+        cConvert = mkButton("Convert…", v -> convertSelected());
+        cOther = mkButton("Browse phone…", v -> pickLocal());
+        cPlay = mkButton("Play", v -> { for (PhoneFile f : phone) if (f.checked) { play(f.uri); return; } setStatus("Select a video to play."); });
+        cStop = mkButton("Stop", v -> stop());
+        cp.addView(row(cRefresh, cSelAll, cConvert));
+        cp.addView(row(cOther, cPlay, cStop));
+        ListView pl = new ListView(this);
+        phoneAdapter = new PhoneAdapter();
+        pl.setAdapter(phoneAdapter);
+        pl.setOnItemClickListener((pp, v, pos, id) -> { phone.get(pos).checked ^= true; phoneAdapter.notifyDataSetChanged(); });
+        pl.setOnItemLongClickListener((pp, v, pos, id) -> { play(phone.get(pos).uri); return true; });
+        cp.addView(pl, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        panes[1] = cp;
+
+        // ---- Controls tab (the scope's own web page)
+        web = new WebView(this);
+        WebSettings ws = web.getSettings();
+        ws.setJavaScriptEnabled(true);
+        ws.setDomStorageEnabled(true);
+        ws.setLoadWithOverviewMode(true);
+        ws.setUseWideViewPort(true);
+        ws.setBuiltInZoomControls(true);
+        ws.setDisplayZoomControls(false);
+        web.setWebViewClient(new WebViewClient());
+        panes[2] = web;
+
+        panes[3] = buildSettings();
+
+        for (View v : panes)
+            body.addView(v, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        setContentView(root);
+
+        showTab(prefs.getInt("tab", 0));
+        updateConn();
+        updateButtons();
+        askPermission();
+        bindWifi();
+        refresh();
+    }
+
+    View buildSettings() {
+        ScrollView sv = new ScrollView(this);
+        LinearLayout s = new LinearLayout(this);
+        s.setOrientation(LinearLayout.VERTICAL);
+        sv.addView(s);
+
+        s.addView(label("Folders", 16, true));
+        s.addView(label("Originals (downloads from the scope)", 13, false));
+        EditText eo = edit(prefs.getString("origDir", DEF_ORIG));
+        s.addView(eo);
+        s.addView(label("Converted videos", 13, false));
+        EditText ec = edit(prefs.getString("convDir", DEF_CONV));
+        s.addView(ec);
+        s.addView(label("Must start with Movies/, DCIM/, Pictures/ or Download/. The gallery shows each folder as its own album.", 12, false));
+        Button save = mkButton("Save folders", v -> {
+            String o = cleanDir(eo.getText().toString()), c = cleanDir(ec.getText().toString());
+            if (o == null || c == null) { setStatus("Folder not saved: it must start with Movies/, DCIM/, Pictures/ or Download/."); return; }
+            if (o.equalsIgnoreCase(c)) { setStatus("Folder not saved: originals and converted need different folders."); return; }
+            prefs.edit().putString("origDir", o).putString("convDir", c).apply();
+            eo.setText(o); ec.setText(c);
+            setStatus(3, "Folders saved.");
+            refresh();
+        });
+        Button reset = mkButton("Reset to defaults", v -> { eo.setText(DEF_ORIG); ec.setText(DEF_CONV); save.performClick(); });
+        s.addView(row(save, reset));
+        lockWhenBusy.add(save); lockWhenBusy.add(reset);
+
+        s.addView(label("Auto delete", 16, true));
+        Switch del = new Switch(this);
+        del.setText("After a download is safely on the phone, delete that file from the scope's SD card");
+        del.setTextColor(P.text);
+        del.setChecked(prefs.getBoolean("delAfter", false));
+        del.setOnCheckedChangeListener((c, on) -> prefs.edit().putBoolean("delAfter", on).apply());
+        del.setPadding(dp(3), dp(6), dp(3), dp(6));
+        int[][] st = {{android.R.attr.state_checked}, {}};
+        del.setThumbTintList(new ColorStateList(st, new int[]{P.accent, P.sub}));
+        del.setTrackTintList(new ColorStateList(st, new int[]{(P.accent & 0x00FFFFFF) | 0x80000000, (P.sub & 0x00FFFFFF) | 0x66000000}));
+        s.addView(del);
+
+        s.addView(label("Look", 16, true));
+        int cur = prefs.getInt("theme", 0);
+        for (int i = 0; i < PALS.length; i += 3) {
+            LinearLayout r = new LinearLayout(this);
+            for (int j = i; j < i + 3; j++) {
+                final int n = j;
+                Pal q = PALS[j];
+                Button sw = new Button(this);
+                sw.setText((j == cur ? "✓ " : "") + q.name);
+                sw.setAllCaps(false);
+                sw.setTextSize(12);
+                sw.setMaxLines(1);
+                sw.setPadding(dp(2), 0, dp(2), 0);
+                sw.setMinHeight(0); sw.setMinimumHeight(0); sw.setMinWidth(0); sw.setMinimumWidth(0);
+                sw.setStateListAnimator(null);
+                sw.setTextColor(q.onAccent);
+                GradientDrawable inner = shape(q, q.accent, false);
+                inner.setStroke(dp(5), q.bg);
+                sw.setBackground(inner);
+                sw.setOnClickListener(v -> {
+                    if (busy) { setStatus(3, "Wait for the current job to finish, then change the look."); return; }
+                    prefs.edit().putInt("theme", n).apply();
+                    recreate();
+                });
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(52), 1f);
+                lp.setMargins(dp(3), dp(3), dp(3), dp(3));
+                r.addView(sw, lp);
+            }
+            s.addView(r);
+        }
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.5. Not affiliated with or endorsed by ATN.", 12, false));
+        return sv;
+    }
+
+    EditText edit(String v) {
+        EditText e = new EditText(this);
+        e.setText(v);
+        e.setSingleLine(true);
+        e.setTextColor(P.text);
+        e.setTextSize(15);
+        e.setBackgroundTintList(ColorStateList.valueOf(P.accent));
+        return e;
+    }
+
+    static String cleanDir(String d) {
+        d = d.trim().replace('\\', '/').replaceAll("/+", "/").replaceAll("^/|/$", "");
+        if (d.contains("..")) return null;
+        for (String root : new String[]{"Movies", "DCIM", "Pictures", "Download"})
+            if (d.equalsIgnoreCase(root) || d.toLowerCase(Locale.US).startsWith(root.toLowerCase(Locale.US) + "/"))
+                return root + d.substring(root.length());
+        return null;
+    }
+
+    String origDir() { return prefs.getString("origDir", DEF_ORIG); }
+    String convDir() { return prefs.getString("convDir", DEF_CONV); }
+
+    void showTab(int n) {
+        tab = n;
+        prefs.edit().putInt("tab", n).apply();
+        for (int i = 0; i < 4; i++) {
+            panes[i].setVisibility(i == n ? View.VISIBLE : View.GONE);
+            paint(tabs[i], i == n);
+        }
+        showStatus();
+        if (n == 2) {
+            String u = web.getUrl();
+            if (u == null || u.equals("about:blank") || !u.contains(SCOPE_IP)) web.loadUrl("http://" + SCOPE_IP + "/");
+        }
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (tab == 2 && web.canGoBack()) { web.goBack(); return; }
+        if (tab != 0) { showTab(0); return; }
+        super.onBackPressed();
+    }
+
+    @Override
+    protected void onDestroy() {
+        super.onDestroy();
+        cancel = true;
+        try { if (netCb != null) cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
+        try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
+        exec.shutdownNow();
+    }
+
+    void openWifi() {
+        try { startActivity(new Intent(Settings.Panel.ACTION_WIFI)); }
+        catch (Exception e) {
+            try { startActivity(new Intent(Settings.ACTION_WIFI_SETTINGS)); } catch (Exception ignored) {}
+        }
+    }
+
+    void stop() { cancel = true; setStatus("Stopping after the current step…"); }
+
+    /** Each tab keeps its own message. A running job writes to the tab it was started from. */
+    void setStatus(String s) { final int t = busy ? jobTab : tab; setStatus(t, s); }
+    void setStatus(int t, String s) { ui.post(() -> { tabStatus[t] = s; showStatus(); }); }
+    void showStatus() {
+        String s = tabStatus[tab];
+        if (tab == 2) s = scopeUp ? "" : "Connect to scope's AP Wi-Fi.";
+        // One line that shrinks to fit the width; only multi-line reports are allowed to wrap.
+        boolean multi = s.contains("\n");
+        ViewGroup.LayoutParams lp = status.getLayoutParams();
+        if (multi) {
+            status.setAutoSizeTextTypeWithDefaults(TextView.AUTO_SIZE_TEXT_TYPE_NONE);
+            status.setTextSize(13);
+            status.setMaxLines(8);
+            lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+        } else {
+            status.setMaxLines(1);
+            lp.height = dp(22);
+            status.setAutoSizeTextTypeUniformWithConfiguration(7, 13, 1, android.util.TypedValue.COMPLEX_UNIT_SP);
+        }
+        status.setLayoutParams(lp);
+        status.setText(s);
+        status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
+        if (busy && tab != jobTab) bar.setVisibility(View.GONE);
+    }
+
+    void setProgress(long done, long total) {
+        ui.post(() -> {
+            if (total <= 0 || tab != jobTab) { bar.setVisibility(View.GONE); return; }
+            bar.setVisibility(View.VISIBLE);
+            bar.setProgress((int) Math.max(0, Math.min(1000, done * 1000 / total)));
+        });
+    }
+
+    void setBusy(boolean b) {
+        if (b && !busy) jobTab = tab;
+        busy = b;
+        ui.post(() -> {
+            if (b) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            else { getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON); bar.setVisibility(View.GONE); }
+            updateButtons();
+        });
+    }
+
+    void updateButtons() {
+        en(bRefresh, !busy); en(cRefresh, !busy);
+        en(bSelAll, !items.isEmpty()); en(cSelAll, !phone.isEmpty());
+        en(bDownload, !busy && scopeUp && !items.isEmpty());
+        en(bDelete, !busy && scopeUp && !items.isEmpty());
+        en(bStop, busy); en(cStop, busy);
+        en(cConvert, !busy && !phone.isEmpty());
+        en(cOther, !busy);
+        en(cPlay, !phone.isEmpty());
+        for (View v : lockWhenBusy) en(v, !busy);
+    }
+
+    void updateConn() {
+        ui.post(() -> {
+            chip.setText(scopeUp ? "● Connected" : "● Not connected");
+            GradientDrawable g = new GradientDrawable();
+            g.setCornerRadius(dp(20));
+            g.setColor(scopeUp ? 0xFF1E8E3E : 0xFFC62828);
+            chip.setBackground(g);
+            if (!scopeUp && !busy) tabStatus[0] = "Connect to scope's AP Wi-Fi.";
+            showStatus();
+            updateButtons();
+        });
+    }
+
+    static String mb(long b) { return String.format(Locale.US, "%.1f MB", b / 1048576.0); }
+
+    View rowView(View cv, boolean checked, Bitmap thumb, String head, String sub) {
+        LinearLayout row;
+        if (cv == null) {
+            row = new LinearLayout(this);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(0, dp(5), 0, dp(5));
+            CheckBox cb = new CheckBox(this);
+            cb.setFocusable(false); cb.setClickable(false);
+            cb.setButtonTintList(ColorStateList.valueOf(P.accent));
+            ImageView iv = new ImageView(this);
+            iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+            iv.setBackgroundColor(P.card);
+            LinearLayout txt = new LinearLayout(this);
+            txt.setOrientation(LinearLayout.VERTICAL);
+            txt.setPadding(dp(10), 0, 0, 0);
+            TextView h = new TextView(this);
+            h.setTextColor(P.text); h.setTextSize(15); h.setTypeface(Typeface.DEFAULT_BOLD);
+            TextView s = new TextView(this);
+            s.setTextColor(P.sub); s.setTextSize(12);
+            txt.addView(h); txt.addView(s);
+            row.addView(cb);
+            row.addView(iv, new LinearLayout.LayoutParams(dp(104), dp(78)));
+            row.addView(txt, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        } else row = (LinearLayout) cv;
+        ((CheckBox) row.getChildAt(0)).setChecked(checked);
+        ImageView iv = (ImageView) row.getChildAt(1);
+        if (thumb != null) iv.setImageBitmap(thumb); else iv.setImageDrawable(null);
+        LinearLayout txt = (LinearLayout) row.getChildAt(2);
+        ((TextView) txt.getChildAt(0)).setText(head);
+        ((TextView) txt.getChildAt(1)).setText(sub);
+        return row;
+    }
+
+    class ScopeAdapter extends BaseAdapter {
+        public int getCount() { return items.size(); }
+        public Object getItem(int i) { return items.get(i); }
+        public long getItemId(int i) { return i; }
+        public View getView(int i, View cv, ViewGroup parent) {
+            Item it = items.get(i);
+            String date = it.timestamp > 0 ? DateFormat.format("yyyy-MM-dd HH:mm", new Date(it.timestamp * 1000L)).toString() : "";
+            String sub = mb(it.size) + "   " + date
+                    + "\nOriginal: " + (it.orig != null ? it.orig.path() : "not downloaded")
+                    + (it.convPath != null ? "\nConverted: " + it.convPath : "")
+                    + (it.state.isEmpty() ? "" : "\n" + it.state);
+            return rowView(cv, it.checked, it.thumb, it.name, sub);
+        }
+    }
+
+    class PhoneAdapter extends BaseAdapter {
+        public int getCount() { return phone.size(); }
+        public Object getItem(int i) { return phone.get(i); }
+        public long getItemId(int i) { return i; }
+        public View getView(int i, View cv, ViewGroup parent) {
+            PhoneFile f = phone.get(i);
+            String sub = (f.converted ? "CONVERTED" : "ORIGINAL") + "   " + mb(f.size) + "\n" + f.path()
+                    + (f.state.isEmpty() ? "" : "\n" + f.state);
+            return rowView(cv, f.checked, f.thumb, f.name, sub);
+        }
+    }
+
+    void play(Uri u) {
+        try {
+            Intent i = new Intent(Intent.ACTION_VIEW);
+            i.setDataAndType(u, "video/*");
+            i.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(i);
+        } catch (Exception e) { setStatus("No app could open that video."); }
+    }
+
+    // ---------------------------------------------------------------- permissions + Wi-Fi
+
+    void askPermission() {
+        String[] want = Build.VERSION.SDK_INT >= 33
+                ? new String[]{Manifest.permission.READ_MEDIA_VIDEO, Manifest.permission.READ_MEDIA_IMAGES}
+                : new String[]{Manifest.permission.READ_EXTERNAL_STORAGE};
+        if (checkSelfPermission(want[0]) != PackageManager.PERMISSION_GRANTED) requestPermissions(want, REQ_PERM);
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int req, String[] perms, int[] res) {
+        if (req == REQ_PERM) refresh();
+    }
+
+    /** The scope's Wi-Fi has no internet, so Android would route over mobile data. Pin the app to Wi-Fi. */
+    void bindWifi() {
+        cm = getSystemService(ConnectivityManager.class);
+        NetworkRequest req = new NetworkRequest.Builder()
+                .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                .removeCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .build();
+        netCb = new ConnectivityManager.NetworkCallback() {
+            @Override public void onAvailable(Network n) {
+                wifi = n;
+                cm.bindProcessToNetwork(n);
+            }
+            @Override public void onLinkPropertiesChanged(Network n, LinkProperties lp) {
+                boolean up = false;
+                for (LinkAddress a : lp.getLinkAddresses())
+                    if (a.getAddress().getHostAddress().startsWith("192.168.42.")) up = true;
+                boolean was = scopeUp;
+                wifi = n;
+                scopeUp = up;
+                updateConn();
+                if (up && !was) ui.post(() -> { if (!busy) refresh(); });
+            }
+            @Override public void onLost(Network n) {
+                if (n.equals(wifi)) {
+                    wifi = null;
+                    scopeUp = false;
+                    cm.bindProcessToNetwork(null);
+                    updateConn();
+                }
+            }
+        };
+        cm.requestNetwork(req, netCb);
+    }
+
+    // ---------------------------------------------------------------- scope protocol
+
+    /** One request per connection: 32 bytes 0x00..0x1F, 4-byte BE length, UTF-8 JSON. Same framing back. */
+    JSONObject galleryRequest(JSONObject req) throws Exception {
+        Network n = wifi;
+        try (Socket s = (n != null ? n.getSocketFactory().createSocket() : new Socket())) {
+            s.connect(new InetSocketAddress(SCOPE_IP, GALLERY_PORT), 6000);
+            s.setSoTimeout(15000);
+            byte[] body = req.toString().getBytes(StandardCharsets.UTF_8);
+            ByteArrayOutputStream bo = new ByteArrayOutputStream();
+            for (int i = 0; i < 32; i++) bo.write(i);
+            int len = body.length;
+            bo.write(len >>> 24); bo.write(len >>> 16); bo.write(len >>> 8); bo.write(len);
+            bo.write(body);
+            OutputStream os = s.getOutputStream();
+            os.write(bo.toByteArray());
+            os.flush();
+            DataInputStream in = new DataInputStream(s.getInputStream());
+            byte[] head = new byte[32];
+            in.readFully(head);
+            int rl = in.readInt();
+            if (rl <= 0 || rl > 16 * 1024 * 1024) throw new IOException("Bad reply length " + rl);
+            byte[] resp = new byte[rl];
+            in.readFully(resp);
+            return new JSONObject(new String(resp, StandardCharsets.UTF_8));
+        }
+    }
+
+    HttpURLConnection open(String url, long from) throws IOException {
+        URL u = new URL(url);
+        Network n = wifi;
+        HttpURLConnection c = (HttpURLConnection) (n != null ? n.openConnection(u) : u.openConnection());
+        c.setConnectTimeout(8000);
+        c.setReadTimeout(30000);
+        if (from > 0) c.setRequestProperty("Range", "bytes=" + from + "-");
+        return c;
+    }
+
+    // ---------------------------------------------------------------- refresh (phone + scope)
+
+    List<PhoneFile> scan(String rel, boolean converted, Set<String> seen) {
+        List<PhoneFile> out = new ArrayList<>();
+        String[] cols = {MediaStore.MediaColumns._ID, MediaStore.MediaColumns.DISPLAY_NAME, MediaStore.MediaColumns.SIZE, MediaStore.MediaColumns.RELATIVE_PATH};
+        Uri col = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL);
+        try (Cursor c = getContentResolver().query(col, cols, MediaStore.MediaColumns.RELATIVE_PATH + " LIKE ?",
+                new String[]{rel + "/"}, MediaStore.MediaColumns.DISPLAY_NAME)) {
+            while (c != null && c.moveToNext()) {
+                PhoneFile f = new PhoneFile();
+                f.uri = ContentUris.withAppendedId(col, c.getLong(0));
+                f.name = c.getString(1);
+                f.size = c.getLong(2);
+                f.rel = c.getString(3);
+                f.converted = converted;
+                if (f.name != null && seen.add(f.uri.toString())) out.add(f);
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    static String base(String name) {
+        String b = name.replaceAll("\\.[A-Za-z0-9]{1,5}$", "").replaceAll(" \\(\\d+\\)$", "");
+        int i = b.indexOf("_h264");
+        if (i < 0) i = b.indexOf("_hevc");
+        if (i > 0) b = b.substring(0, i);
+        return b.toUpperCase(Locale.US);
+    }
+
+    List<PhoneFile> scanPhone() {
+        Set<String> seen = new HashSet<>();
+        List<PhoneFile> all = new ArrayList<>(scan(convDir(), true, seen));
+        all.addAll(scan(origDir(), false, seen));
+        for (String d : LEGACY_ORIG) all.addAll(scan(d, false, seen));
+        return all;
+    }
+
+    void link(List<Item> scope, List<PhoneFile> ph) {
+        for (Item it : scope) {
+            it.orig = null; it.convPath = null;
+            String b = base(it.name);
+            for (PhoneFile f : ph) {
+                if (!base(f.name).equals(b)) continue;
+                if (f.converted) { if (it.convPath == null) it.convPath = f.path(); }
+                else if (f.size == it.size && it.orig == null) it.orig = f;
+            }
+        }
+    }
+
+    void refresh() {
+        if (busy) return;
+        setBusy(true);
+        cancel = false;
+        final Set<String> selScope = new HashSet<>(), selPhone = new HashSet<>();
+        for (Item it : items) if (it.checked) selScope.add(it.name);
+        for (PhoneFile f : phone) if (f.checked) selPhone.add(f.uri.toString());
+        exec.execute(() -> {
+            try {
+                List<PhoneFile> ph = scanPhone();
+                for (PhoneFile f : ph) f.checked = selPhone.contains(f.uri.toString());
+                List<Item> got = new ArrayList<>();
+                String msg;
+                setStatus(1, ph.size() + " videos on the phone. Select some, then Convert.");
+                if (scopeUp) {
+                    try {
+                        setStatus(0, "Asking the scope for its recordings…");
+                        JSONObject req = new JSONObject();
+                        req.put("skip", 0);
+                        req.put("count", 1000);
+                        req.put("action", "GALLERY_GET_LIST");
+                        JSONArray arr = galleryRequest(req).optJSONArray("items");
+                        long total = 0;
+                        if (arr != null) for (int i = 0; i < arr.length(); i++) {
+                            JSONObject o = arr.getJSONObject(i);
+                            Item it = new Item();
+                            it.name = o.optString("name");
+                            it.path = o.optString("path");
+                            it.thumbPath = o.optString("pathThumb", null);
+                            it.size = o.optLong("size");
+                            it.timestamp = o.optLong("timestamp");
+                            it.type = o.optString("type", "VIDEO");
+                            it.checked = selScope.contains(it.name);
+                            total += it.size;
+                            got.add(it);
+                        }
+                        msg = got.size() + " files on the scope (" + mb(total) + "). Select some, then Download.";
+                    } catch (Exception e) {
+                        msg = "Couldn't reach the scope: " + e.getMessage();
+                    }
+                } else {
+                    msg = "Connect to scope's AP Wi-Fi.";
+                }
+                link(got, ph);
+                ui.post(() -> {
+                    items.clear(); items.addAll(got);
+                    phone.clear(); phone.addAll(ph);
+                    scopeAdapter.notifyDataSetChanged();
+                    phoneAdapter.notifyDataSetChanged();
+                    updateButtons();
+                });
+                setStatus(0, msg);
+                for (PhoneFile f : ph) {
+                    if (cancel) break;
+                    try { f.thumb = getContentResolver().loadThumbnail(f.uri, new Size(208, 156), null); } catch (Exception ignored) {}
+                    ui.post(() -> phoneAdapter.notifyDataSetChanged());
+                }
+                for (Item it : got) {
+                    if (cancel || !scopeUp) break;
+                    if (it.thumbPath == null || it.thumbPath.isEmpty()) continue;
+                    try {
+                        HttpURLConnection c = open(it.thumbPath, 0);
+                        try (InputStream in = c.getInputStream()) {
+                            BitmapFactory.Options op = new BitmapFactory.Options();
+                            op.inSampleSize = 2;
+                            it.thumb = BitmapFactory.decodeStream(in, null, op);
+                        } finally { c.disconnect(); }
+                        ui.post(() -> scopeAdapter.notifyDataSetChanged());
+                    } catch (Exception ignored) {}
+                }
+            } finally {
+                setBusy(false);
+            }
+        });
+    }
+
+    /** Re-reads the phone folders after a job, without talking to the scope. */
+    void rescanPhone() {
+        List<PhoneFile> ph = scanPhone();
+        List<Item> cur = new ArrayList<>(items);
+        link(cur, ph);
+        for (PhoneFile f : ph) {
+            try { f.thumb = getContentResolver().loadThumbnail(f.uri, new Size(208, 156), null); } catch (Exception ignored) {}
+        }
+        ui.post(() -> {
+            phone.clear(); phone.addAll(ph);
+            scopeAdapter.notifyDataSetChanged();
+            phoneAdapter.notifyDataSetChanged();
+            updateButtons();
+        });
+    }
+
+    void state(Item it, String s) { it.state = s; ui.post(() -> scopeAdapter.notifyDataSetChanged()); }
+    void state(PhoneFile f, String s) { f.state = s; ui.post(() -> phoneAdapter.notifyDataSetChanged()); }
+
+    // ---------------------------------------------------------------- download
+
+    void download() {
+        if (busy) return;
+        List<Item> todo = new ArrayList<>();
+        for (Item it : items) if (it.checked) todo.add(it);
+        if (todo.isEmpty()) { setStatus("Tap videos to select them (or Select all), then Download."); return; }
+        final boolean delAfter = prefs.getBoolean("delAfter", false);
+        final String dir = origDir();
+        setBusy(true);
+        cancel = false;
+        exec.execute(() -> {
+            int ok = 0, fail = 0, skipped = 0, deleted = 0;
+            for (int i = 0; i < todo.size() && !cancel; i++) {
+                Item it = todo.get(i);
+                String pre = "(" + (i + 1) + "/" + todo.size() + ") ";
+                File tmp = new File(getExternalCacheDir() != null ? getExternalCacheDir() : getCacheDir(), it.name + ".part");
+                try {
+                    if (it.orig != null) { skipped++; state(it, "already on phone"); }
+                    else {
+                        state(it, "downloading…");
+                        fetch(it, tmp, pre);
+                        if (cancel) { state(it, "stopped (will resume next time)"); break; }
+                        boolean video = isVideo(it.name, it.type);
+                        String rel = video ? dir : "Pictures/Thor5";
+                        Uri u = insert(it.name, mimeFor(it.name), rel, video);
+                        copyTo(tmp, u, pre, it.name);
+                        publish(u);
+                        tmp.delete();
+                        state(it, "✓ saved to " + rel);
+                        ok++;
+                    }
+                    if (delAfter && !cancel) {
+                        try { deleteOnScope(it); state(it, it.state + ", deleted from scope"); deleted++; }
+                        catch (Exception e) { state(it, it.state + ", scope delete failed: " + e.getMessage()); }
+                    }
+                } catch (Exception e) {
+                    fail++;
+                    state(it, "failed: " + e.getMessage());
+                }
+            }
+            rescanPhone();
+            setStatus((cancel ? "Stopped. " : "Done. ") + ok + " downloaded to " + dir
+                    + (skipped > 0 ? ", " + skipped + " already on phone" : "")
+                    + (fail > 0 ? ", " + fail + " failed" : "")
+                    + (delAfter ? ", " + deleted + " deleted from scope" : "")
+                    + ".");
+            setBusy(false);
+            if (deleted > 0) ui.post(this::refresh);
+        });
+    }
+
+    static boolean isVideo(String name, String type) {
+        String n = name.toUpperCase(Locale.US);
+        return n.endsWith(".MP4") || n.endsWith(".MOV") || ("VIDEO".equalsIgnoreCase(type) && !n.endsWith(".JPG"));
+    }
+
+    static String mimeFor(String n) {
+        n = n.toLowerCase(Locale.US);
+        if (n.endsWith(".mp4")) return "video/mp4";
+        if (n.endsWith(".mov")) return "video/quicktime";
+        if (n.endsWith(".jpg") || n.endsWith(".jpeg")) return "image/jpeg";
+        if (n.endsWith(".png")) return "image/png";
+        return "application/octet-stream";
+    }
+
+    void fetch(Item it, File tmp, String pre) throws IOException {
+        long have = tmp.exists() ? tmp.length() : 0;
+        if (it.size > 0 && have == it.size) return;
+        if (it.size > 0 && have > it.size) { tmp.delete(); have = 0; }
+        HttpURLConnection c = open(it.path, have);
+        int code = c.getResponseCode();
+        boolean append = have > 0 && code == 206;
+        if (!append) have = 0;
+        if (code != 200 && code != 206) throw new IOException("HTTP " + code);
+        long total = it.size > 0 ? it.size : have + Math.max(0, c.getContentLengthLong());
+        long t0 = System.currentTimeMillis(), start = have, lastUi = 0;
+        try (InputStream in = c.getInputStream(); FileOutputStream out = new FileOutputStream(tmp, append)) {
+            byte[] buf = new byte[256 * 1024];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                out.write(buf, 0, r);
+                have += r;
+                long now = System.currentTimeMillis();
+                if (now - lastUi > 400) {
+                    lastUi = now;
+                    double rate = (have - start) / Math.max(0.001, (now - t0) / 1000.0);
+                    setStatus(pre + "Downloading " + it.name + "  " + mb(have) + " / " + mb(total)
+                            + String.format(Locale.US, "  (%.1f MB/s)", rate / 1048576.0));
+                    setProgress(have, total);
+                }
+                if (cancel) return;
+            }
+        } finally { c.disconnect(); }
+        if (it.size > 0 && have != it.size)
+            throw new IOException("incomplete (" + mb(have) + " of " + mb(it.size) + "), tap Download again to resume");
+    }
+
+    /** Creates a pending file in the given shared folder (Movies/…, DCIM/…, Pictures/… or Download/…). */
+    Uri insert(String name, String mime, String rel, boolean video) throws IOException {
+        Uri col;
+        if (rel.startsWith("Download")) col = MediaStore.Downloads.EXTERNAL_CONTENT_URI;
+        else if (video) col = MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        else col = MediaStore.Images.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY);
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.DISPLAY_NAME, name);
+        v.put(MediaStore.MediaColumns.MIME_TYPE, mime);
+        v.put(MediaStore.MediaColumns.RELATIVE_PATH, rel);
+        v.put(MediaStore.MediaColumns.IS_PENDING, 1);
+        v.put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis());
+        Uri u = getContentResolver().insert(col, v);
+        if (u == null) throw new IOException("phone storage refused the file");
+        return u;
+    }
+
+    /** Makes the file visible and stamps today's date (the scope's clock is unset, so its dates are 2022). */
+    void publish(Uri u) {
+        ContentValues v = new ContentValues();
+        v.put(MediaStore.MediaColumns.IS_PENDING, 0);
+        getContentResolver().update(u, v, null, null);
+        ContentValues d = new ContentValues();
+        d.put(MediaStore.MediaColumns.DATE_TAKEN, System.currentTimeMillis());
+        try { getContentResolver().update(u, d, null, null); } catch (Exception ignored) {}
+    }
+
+    void copyTo(File src, Uri dst, String pre, String name) throws IOException {
+        long total = src.length(), done = 0, last = 0;
+        try (InputStream in = new FileInputStream(src);
+             OutputStream out = getContentResolver().openOutputStream(dst, "w")) {
+            byte[] buf = new byte[512 * 1024];
+            int r;
+            while ((r = in.read(buf)) > 0) {
+                out.write(buf, 0, r);
+                done += r;
+                long now = System.currentTimeMillis();
+                if (now - last > 400) { last = now; setStatus(pre + "Saving " + name + "  " + mb(done) + " / " + mb(total)); setProgress(done, total); }
+            }
+        } catch (IOException e) {
+            getContentResolver().delete(dst, null, null);
+            throw e;
+        }
+    }
+
+    // ---------------------------------------------------------------- delete on scope
+
+    /**
+     * Same request ATN Connect 5 sends from its gallery: {"names":["ATNX0009.MP4"],"action":"GALLERY_DELETE"}.
+     * Always exactly one plain file name per request, so it can never mean "everything".
+     */
+    void deleteOnScope(Item it) throws Exception {
+        String n = it.name;
+        if (n == null || !n.matches("[A-Za-z0-9_\\-]{1,64}\\.[A-Za-z0-9]{1,5}"))
+            throw new IOException("refusing odd file name '" + n + "'");
+        JSONObject req = new JSONObject();
+        JSONArray names = new JSONArray();
+        names.put(n);
+        req.put("names", names);
+        req.put("action", "GALLERY_DELETE");
+        String res = galleryRequest(req).optString("result", "");
+        if (!res.isEmpty() && !res.equalsIgnoreCase("OK")) throw new IOException("scope said " + res);
+    }
+
+    void confirmDelete() {
+        if (busy) return;
+        List<Item> sel = new ArrayList<>();
+        for (Item it : items) if (it.checked) sel.add(it);
+        if (sel.isEmpty()) { setStatus("Select the files to delete from the scope first."); return; }
+        StringBuilder sb = new StringBuilder();
+        int unsaved = 0;
+        for (Item it : sel) {
+            boolean saved = it.orig != null || it.convPath != null;
+            if (!saved) unsaved++;
+            sb.append(it.name).append(saved ? "  (on phone)" : "  ⚠ NOT on phone").append('\n');
+        }
+        String msg = sb + "\nThis permanently removes them from the scope's SD card. Phone copies are not touched.";
+        if (unsaved > 0) msg += "\n\n⚠ " + unsaved + " of these are NOT on your phone and will be gone for good.";
+        new AlertDialog.Builder(this)
+                .setTitle("Delete " + sel.size() + " file(s) from the scope?")
+                .setMessage(msg)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Delete", (d, w) -> runDelete(sel))
+                .show();
+    }
+
+    void runDelete(List<Item> sel) {
+        setBusy(true);
+        cancel = false;
+        exec.execute(() -> {
+            int ok = 0, fail = 0;
+            for (Item it : sel) {
+                if (cancel) break;
+                try {
+                    setStatus("Deleting " + it.name + " from the scope…");
+                    deleteOnScope(it);
+                    state(it, "deleted from scope");
+                    ok++;
+                    Thread.sleep(300);
+                } catch (Exception e) {
+                    fail++;
+                    state(it, "delete failed: " + e.getMessage());
+                }
+            }
+            setStatus(ok + " deleted from scope" + (fail > 0 ? ", " + fail + " failed" : "") + ".");
+            setBusy(false);
+            ui.post(this::refresh);
+        });
+    }
+
+    // ---------------------------------------------------------------- convert
+
+    static class Src { Uri uri; String name; long size; PhoneFile file; }
+
+    static final String[] FORMATS = {
+            "Rewrap only: fastest, no quality loss (try this first)",
+            "H.264 MP4: plays everywhere, best for sharing",
+            "HEVC (H.265) MP4: about half the size, newer phones"};
+    static final int[] FPS = {0, 60, 30, 24, 15};
+    static final String[] FPS_L = {"Keep original (recommended)", "60 fps", "30 fps (standard for sharing)", "24 fps", "15 fps (smallest)"};
+    static final int[] MBPS = {0, 2, 4, 8, 12, 20};
+    static final String[] MBPS_L = {"Auto: match the original (recommended)", "2 Mbps (small, for texting)", "4 Mbps", "8 Mbps (good quality)", "12 Mbps", "20 Mbps (largest)"};
+
+    void convertSelected() {
+        List<Src> srcs = new ArrayList<>();
+        for (PhoneFile f : phone) if (f.checked) {
+            Src s = new Src(); s.uri = f.uri; s.name = f.name; s.size = f.size; s.file = f;
+            srcs.add(s);
+        }
+        if (srcs.isEmpty()) { setStatus("Tap videos to select them, then Convert."); return; }
+        convertDialog(srcs);
+    }
+
+    Spinner spinner(String[] opts, int sel) {
+        Spinner s = new Spinner(this);
+        ArrayAdapter<String> a = new ArrayAdapter<>(this, android.R.layout.simple_spinner_item, opts);
+        a.setDropDownViewResource(android.R.layout.simple_spinner_dropdown_item);
+        s.setAdapter(a);
+        s.setSelection(sel);
+        return s;
+    }
+
+    static int autoBitrate(Transcoder.Spec sp, int fmt, int fps) {
+        long b = sp.bitrate > 0 ? sp.bitrate : 8000000;
+        if (fmt == 2) b = b * 6 / 10;
+        if (fps > 0 && sp.fps > fps + 1) b = (long) (b * Math.max(0.6, fps / sp.fps));
+        return (int) Math.max(1000000, Math.min(40000000, b));
+    }
+
+    void convertDialog(List<Src> srcs) {
+        if (busy) return;
+        Src first = srcs.get(0);
+        Transcoder.Spec sp0;
+        try { sp0 = Transcoder.probe(this, first.uri, first.size); }
+        catch (Exception e) { setStatus("Can't read " + first.name + ": " + e.getMessage()); return; }
+        final Transcoder.Spec sp = sp0;
+
+        LinearLayout v = new LinearLayout(this);
+        v.setOrientation(LinearLayout.VERTICAL);
+        v.setPadding(dp(20), dp(8), dp(20), 0);
+        TextView from = new TextView(this);
+        from.setText("FROM  " + first.name + (srcs.size() > 1 ? "  (+" + (srcs.size() - 1) + " more)" : "") + "\n" + sp.describe());
+        v.addView(from);
+        TextView l1 = new TextView(this); l1.setText("\nFormat"); l1.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l1);
+        Spinner sf = spinner(FORMATS, prefs.getInt("cFmt", 0)); v.addView(sf);
+        TextView l2 = new TextView(this); l2.setText("Frame rate"); l2.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l2);
+        Spinner sr = spinner(FPS_L, prefs.getInt("cFps", 0)); v.addView(sr);
+        TextView l3 = new TextView(this); l3.setText("Bitrate (quality and size)"); l3.setTypeface(Typeface.DEFAULT_BOLD); v.addView(l3);
+        Spinner sb = spinner(MBPS_L, prefs.getInt("cMbps", 0)); v.addView(sb);
+        TextView to = new TextView(this);
+        v.addView(to);
+
+        Runnable upd = () -> {
+            int fmt = sf.getSelectedItemPosition();
+            boolean re = fmt != 0;
+            sr.setEnabled(re); sb.setEnabled(re);
+            sr.setAlpha(re ? 1f : 0.4f); sb.setAlpha(re ? 1f : 0.4f);
+            String t;
+            if (!re) {
+                t = "Same video and audio, untouched, in a clean MP4 file. Same size (" + mb(sp.size) + "). Takes seconds.";
+            } else {
+                int fps = FPS[sr.getSelectedItemPosition()];
+                if (fps > 0 && sp.fps > 0 && fps >= sp.fps - 1) fps = 0;
+                int mbps = MBPS[sb.getSelectedItemPosition()];
+                int br = mbps > 0 ? mbps * 1000000 : autoBitrate(sp, fmt, fps);
+                t = (fmt == 1 ? "H.264" : "HEVC (H.265)") + ", " + (sp.w & ~1) + "x" + (sp.h & ~1) + ", "
+                        + (fps > 0 ? fps + " fps" : String.format(Locale.US, "%.4g fps (kept)", sp.fps))
+                        + String.format(Locale.US, ", %.1f Mbps", br / 1e6)
+                        + (sp.durUs > 0 ? ", about " + mb((long) (br / 8.0 * sp.durUs / 1e6)) : "")
+                        + "\nAudio: " + (sp.aMime.isEmpty() ? "none" : Transcoder.Spec.codecName(sp.aMime) + " copied as-is")
+                        + "\nRe-encoding takes roughly as long as the video plays. Frame rates above the original are ignored.";
+            }
+            to.setText("\nTO  " + convDir() + "\n" + t);
+        };
+        android.widget.AdapterView.OnItemSelectedListener l = new android.widget.AdapterView.OnItemSelectedListener() {
+            public void onItemSelected(android.widget.AdapterView<?> a, View w, int i, long id) { upd.run(); }
+            public void onNothingSelected(android.widget.AdapterView<?> a) {}
+        };
+        sf.setOnItemSelectedListener(l); sr.setOnItemSelectedListener(l); sb.setOnItemSelectedListener(l);
+        upd.run();
+
+        ScrollView sc = new ScrollView(this);
+        sc.addView(v);
+        new AlertDialog.Builder(this)
+                .setTitle("Convert " + srcs.size() + " video" + (srcs.size() > 1 ? "s" : ""))
+                .setView(sc)
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("Convert", (d, w) -> {
+                    int fmt = sf.getSelectedItemPosition(), fi = sr.getSelectedItemPosition(), bi = sb.getSelectedItemPosition();
+                    prefs.edit().putInt("cFmt", fmt).putInt("cFps", fi).putInt("cMbps", bi).apply();
+                    runConvert(srcs, fmt, FPS[fi], MBPS[bi]);
+                })
+                .show();
+    }
+
+    void runConvert(List<Src> srcs, int fmt, int fpsWanted, int mbps) {
+        final String dir = convDir();
+        setBusy(true);
+        cancel = false;
+        exec.execute(() -> {
+            int ok = 0, fail = 0;
+            List<String> notes = new ArrayList<>();
+            for (int i = 0; i < srcs.size() && !cancel; i++) {
+                Src s = srcs.get(i);
+                String pre = "(" + (i + 1) + "/" + srcs.size() + ") ";
+                Uri out = null;
+                boolean done = false;
+                try {
+                    if (s.file != null) state(s.file, "converting…");
+                    Transcoder.Spec sp = Transcoder.probe(this, s.uri, s.size);
+                    int fps = fpsWanted;
+                    if (fps > 0 && sp.fps > 0 && fps >= sp.fps - 1) fps = 0;
+                    int br = mbps > 0 ? mbps * 1000000 : autoBitrate(sp, fmt, fps);
+                    String b = s.name.replaceAll("\\.[A-Za-z0-9]{1,5}$", "");
+                    String outName = fmt == 0 ? b + ".mp4"
+                            : b + (fmt == 1 ? "_h264_" : "_hevc_") + (fps > 0 ? fps : Math.round(sp.fps)) + "fps_" + Math.round(br / 1e6) + "M.mp4";
+                    out = insert(outName, "video/mp4", dir, true);
+                    List<String> dropped = new ArrayList<>();
+                    final long[] last = {0};
+                    Transcoder.Progress pr = new Transcoder.Progress() {
+                        public void on(long pos, long dur) {
+                            long now = System.currentTimeMillis();
+                            if (now - last[0] < 400 || dur <= 0) return;
+                            last[0] = now;
+                            setStatus(pre + "Converting " + s.name + "  " + Math.min(100, pos * 100 / dur) + "%");
+                            setProgress(pos, dur);
+                        }
+                        public boolean cancelled() { return cancel; }
+                    };
+                    try (ParcelFileDescriptor pfd = getContentResolver().openFileDescriptor(out, "rw")) {
+                        if (fmt == 0) Transcoder.rewrap(this, s.uri, pfd.getFileDescriptor(), pr, dropped);
+                        else Transcoder.transcode(this, s.uri, pfd.getFileDescriptor(), fmt == 1 ? "video/avc" : "video/hevc", fps, br, pr, dropped);
+                    }
+                    publish(out);
+                    done = true;
+                    ok++;
+                    if (s.file != null) state(s.file, "✓ converted to " + dir + "/" + outName);
+                    if (!dropped.isEmpty()) notes.add(s.name + ": left out " + dropped + " (MP4 can't hold it)");
+                } catch (Exception e) {
+                    fail++;
+                    String m = e.getMessage() == null ? e.getClass().getSimpleName() : e.getMessage();
+                    notes.add(s.name + ": " + m);
+                    if (s.file != null) state(s.file, "failed: " + m);
+                } finally {
+                    if (!done && out != null) try { getContentResolver().delete(out, null, null); } catch (Exception ignored) {}
+                }
+            }
+            rescanPhone();
+            String msg = (cancel ? "Stopped. " : "Done. ") + ok + " converted into " + dir + (fail > 0 ? ", " + fail + " failed" : "") + ".";
+            if (!notes.isEmpty()) msg += "\n" + String.join("\n", notes);
+            setStatus(msg);
+            setBusy(false);
+        });
+    }
+
+    void pickLocal() {
+        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT);
+        i.addCategory(Intent.CATEGORY_OPENABLE);
+        i.setType("video/*");
+        i.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+        startActivityForResult(i, REQ_PICK);
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (req != REQ_PICK || res != RESULT_OK || data == null) return;
+        List<Uri> uris = new ArrayList<>();
+        if (data.getClipData() != null)
+            for (int i = 0; i < data.getClipData().getItemCount(); i++) uris.add(data.getClipData().getItemAt(i).getUri());
+        else if (data.getData() != null) uris.add(data.getData());
+        List<Src> srcs = new ArrayList<>();
+        for (Uri u : uris) {
+            Src s = new Src();
+            s.uri = u;
+            s.name = "video_" + System.currentTimeMillis() + ".mp4";
+            try (Cursor c = getContentResolver().query(u, new String[]{OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE}, null, null, null)) {
+                if (c != null && c.moveToFirst()) { if (c.getString(0) != null) s.name = c.getString(0); s.size = c.getLong(1); }
+            } catch (Exception ignored) {}
+            srcs.add(s);
+        }
+        if (!srcs.isEmpty()) convertDialog(srcs);
+    }
+}
