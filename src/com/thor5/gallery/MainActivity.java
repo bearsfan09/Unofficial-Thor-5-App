@@ -222,25 +222,69 @@ public class MainActivity extends Activity {
         return r;
     }
 
-    /** A gentle pulse that marks something as "tap me". Static again once the thing is fine. */
-    void pulse(View v, boolean on) {
+    /** A thin border with a light that travels around it. */
+    class Ring extends android.graphics.drawable.Drawable {
+        final android.graphics.Paint paint = new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
+        final android.graphics.Matrix m = new android.graphics.Matrix();
+        final android.graphics.RectF r = new android.graphics.RectF();
+        final float radius, width;
+        float angle;
+        android.graphics.SweepGradient sweep;
+        Ring(int radiusDp) {
+            radius = dp(radiusDp);
+            width = dp(3);
+            paint.setStyle(android.graphics.Paint.Style.STROKE);
+            paint.setStrokeWidth(width);
+        }
+        @Override protected void onBoundsChange(android.graphics.Rect b) {
+            sweep = new android.graphics.SweepGradient(b.exactCenterX(), b.exactCenterY(),
+                    new int[]{0x00FFFFFF, 0x00FFFFFF, 0xFFFFE600, 0xFFFFFFFF, 0x00FFFFFF},
+                    new float[]{0f, 0.45f, 0.8f, 0.97f, 1f});
+        }
+        @Override public void draw(android.graphics.Canvas c) {
+            android.graphics.Rect b = getBounds();
+            if (sweep == null || b.isEmpty()) return;
+            m.setRotate(angle, b.exactCenterX(), b.exactCenterY());
+            sweep.setLocalMatrix(m);
+            paint.setShader(sweep);
+            r.set(b.left + width / 2, b.top + width / 2, b.right - width / 2, b.bottom - width / 2);
+            float rad = Math.min(radius, r.height() / 2);
+            c.drawRoundRect(r, rad, rad, paint);
+        }
+        @Override public void setAlpha(int a) {}
+        @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+        @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+    }
+
+    /** Pulse plus a travelling border light: marks something as "tap me". Static again once the thing is fine. */
+    void pulse(View v, boolean on, int radiusDp) {
         Object t = v.getTag();
         if (on == (t instanceof android.animation.Animator)) return;
         if (!on) {
             ((android.animation.Animator) t).cancel();
             v.setTag(null);
+            v.setForeground(null);
             v.setAlpha(1f); v.setScaleX(1f); v.setScaleY(1f);
             return;
         }
         android.animation.ObjectAnimator a = android.animation.ObjectAnimator.ofPropertyValuesHolder(v,
-                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.5f),
-                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.94f),
-                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.94f));
+                android.animation.PropertyValuesHolder.ofFloat(View.ALPHA, 1f, 0.6f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_X, 1f, 0.95f),
+                android.animation.PropertyValuesHolder.ofFloat(View.SCALE_Y, 1f, 0.95f));
         a.setDuration(800);
         a.setRepeatCount(android.animation.ValueAnimator.INFINITE);
         a.setRepeatMode(android.animation.ValueAnimator.REVERSE);
-        a.start();
-        v.setTag(a);
+        final Ring ring = new Ring(radiusDp);
+        v.setForeground(ring);
+        android.animation.ValueAnimator spin = android.animation.ValueAnimator.ofFloat(0f, 360f);
+        spin.setDuration(1600);
+        spin.setRepeatCount(android.animation.ValueAnimator.INFINITE);
+        spin.setInterpolator(new android.view.animation.LinearInterpolator());
+        spin.addUpdateListener(x -> { ring.angle = (Float) x.getAnimatedValue(); ring.invalidateSelf(); });
+        android.animation.AnimatorSet set = new android.animation.AnimatorSet();
+        set.playTogether(a, spin);
+        set.start();
+        v.setTag(set);
     }
 
     void en(View v, boolean e) { v.setEnabled(e); v.setAlpha(e ? 1f : 0.4f); }
@@ -467,7 +511,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.9. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.10. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -523,7 +567,7 @@ public class MainActivity extends Activity {
     protected void onDestroy() {
         super.onDestroy();
         cancel = true;
-        pulse(chip, false); pulse(tabs[2], false);
+        pulse(chip, false, 0); pulse(tabs[2], false, 0);
         try { if (netCb != null) cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
         try { cm.bindProcessToNetwork(null); } catch (Exception ignored) {}
         exec.shutdownNow();
@@ -561,8 +605,8 @@ public class MainActivity extends Activity {
         status.setText(s);
         status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
         if (busy && tab != jobTab) bar.setVisibility(View.GONE);
-        pulse(chip, !scopeUp);
-        pulse(tabs[2], tab == 2 && scopeUp && !webOk);
+        pulse(chip, !scopeUp, 20);
+        pulse(tabs[2], tab == 2 && scopeUp && !webOk, P.radius);
     }
 
     void setProgress(long done, long total) {
