@@ -10,6 +10,7 @@ An independent, free Android app for ATN Thor 5 thermal scopes. No ATN account o
 - Downloads selected or all files, resumes partial downloads
 - Convert tab: rewrap (no re-encode) or re-encode to H.264/HEVC with fps and bitrate choices; shows source and target specs
 - Optional delete from the scope's SD card after a file is safely saved, or delete selected files (with a confirmation)
+- Live stream button on the Controls tab: watch what the scope sees, full screen in landscape, with a shortcut to Smart View so it can be mirrored to a TV
 - "Scope controls" tab shows the scope's own settings page (http://192.168.42.1)
 - Settings: originals and converted folders (default Movies/Thor5 Originals and Movies/Thor5), 30 themes, 20 app icons
 

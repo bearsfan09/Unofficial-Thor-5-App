@@ -175,6 +175,17 @@ public class MainActivity extends Activity {
     ScopeAdapter scopeAdapter;
     PhoneAdapter phoneAdapter;
     WebView web;
+    // Live view
+    Button bLive, bFull, bCast;
+    FrameLayout liveBox;
+    android.view.TextureView liveTex;
+    TextView liveMsg;
+    LiveStream live;
+    android.view.Surface liveSurface;
+    boolean liveOn, full;
+    int liveW = 4, liveH = 3;
+    View[] chrome;
+    LinearLayout rootView;
     final List<View> lockWhenBusy = new ArrayList<>();
 
     // ---------------------------------------------------------------- styling helpers
@@ -377,9 +388,11 @@ public class MainActivity extends Activity {
 
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
+        rootView = root;
         root.setBackgroundColor(P.bg);
         root.setOnApplyWindowInsetsListener((v, ins) -> {
-            v.setPadding(dp(8) + ins.getSystemWindowInsetLeft(), dp(8) + ins.getSystemWindowInsetTop(),
+            if (full) v.setPadding(0, 0, 0, 0);
+            else v.setPadding(dp(8) + ins.getSystemWindowInsetLeft(), dp(8) + ins.getSystemWindowInsetTop(),
                     dp(8) + ins.getSystemWindowInsetRight(), dp(8) + ins.getSystemWindowInsetBottom());
             return ins.consumeSystemWindowInsets();
         });
@@ -414,7 +427,8 @@ public class MainActivity extends Activity {
 
         String[] names = {"Scope", "Convert", "Controls", "Settings"};
         for (int i = 0; i < 4; i++) { final int n = i; tabs[i] = mkButton(names[i], v -> showTab(n)); }
-        root.addView(row(tabs));
+        LinearLayout tabRow = row(tabs);
+        root.addView(tabRow);
         View line = new View(this);
         GradientDrawable lg = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{P.accent, mix(P.accent, P.bg, 0.5f), P.bg});
         line.setBackground(lg);
@@ -427,7 +441,17 @@ public class MainActivity extends Activity {
         status.setTextSize(13);
         status.setPadding(dp(3), 0, dp(3), 0);
         status.setGravity(Gravity.CENTER_VERTICAL);
-        root.addView(status);
+        // The status line shares its row with the Live view button, which only shows on the Controls tab.
+        LinearLayout statusRow = new LinearLayout(this);
+        statusRow.setGravity(Gravity.CENTER_VERTICAL | Gravity.END);
+        statusRow.addView(status, new LinearLayout.LayoutParams(0, dp(22), 1f));
+        bLive = mkButton("Live stream", v -> setLive(!liveOn));
+        bLive.setPadding(dp(12), 0, dp(12), 0);
+        LinearLayout.LayoutParams blp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(32));
+        blp.setMargins(dp(3), 0, dp(3), dp(3));
+        statusRow.addView(bLive, blp);
+        root.addView(statusRow);
+        chrome = new View[]{head, tabRow, line, statusRow};
         bar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         bar.setMax(1000);
         bar.setProgressTintList(ColorStateList.valueOf(P.accent));
@@ -508,7 +532,10 @@ public class MainActivity extends Activity {
                 if (scopeUp && webRetries < 2) { webRetries++; ui.postDelayed(() -> { if (scopeUp && !webOk) loadControls(); }, 1500); }
             }
         });
-        panes[2] = web;
+        FrameLayout ctl = new FrameLayout(this);
+        ctl.addView(web, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        ctl.addView(buildLive(), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        panes[2] = ctl;
 
         panes[3] = buildSettings();
 
@@ -623,7 +650,7 @@ public class MainActivity extends Activity {
             }
             s.addView(r);
         }
-        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.19. Not affiliated with or endorsed by ATN.", 12, false));
+        s.addView(label("Unofficial Thor 5 App, compatible with ATN. Version 1.20. Not affiliated with or endorsed by ATN.", 12, false));
         return sv;
     }
 
@@ -726,6 +753,7 @@ public class MainActivity extends Activity {
     void showTab(int n) {
         boolean again = tab == n;
         int from = tab;
+        if (n != 2 && liveOn) setLive(false);
         tab = n;
         prefs.edit().putInt("tab", n).apply();
         for (int i = 0; i < 4; i++) {
@@ -758,14 +786,159 @@ public class MainActivity extends Activity {
 
     @Override
     public void onBackPressed() {
+        if (full) { setFull(false); return; }
+        if (tab == 2 && liveOn) { setLive(false); return; }
         if (tab == 2 && web.canGoBack()) { web.goBack(); return; }
         if (tab != 0) { showTab(0); return; }
         super.onBackPressed();
     }
 
+    // ---------------------------------------------------------------- live view
+
+    View buildLive() {
+        liveBox = new FrameLayout(this);
+        liveBox.setBackgroundColor(Color.BLACK);
+        liveBox.setVisibility(View.GONE);
+        liveTex = new android.view.TextureView(this);
+        liveBox.addView(liveTex, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT, Gravity.CENTER));
+        liveTex.setSurfaceTextureListener(new android.view.TextureView.SurfaceTextureListener() {
+            @Override public void onSurfaceTextureAvailable(android.graphics.SurfaceTexture st, int w, int h) { if (liveOn) startStream(); }
+            @Override public void onSurfaceTextureSizeChanged(android.graphics.SurfaceTexture st, int w, int h) {}
+            @Override public boolean onSurfaceTextureDestroyed(android.graphics.SurfaceTexture st) { stopStream(); return true; }
+            @Override public void onSurfaceTextureUpdated(android.graphics.SurfaceTexture st) {}
+        });
+        liveBox.addOnLayoutChangeListener((v, l, t, r, b, ol, ot, or, ob) -> { if (r - l != or - ol || b - t != ob - ot) v.post(this::fitLive); });
+        liveMsg = new TextView(this);
+        liveMsg.setTextColor(Color.WHITE);
+        liveMsg.setTextSize(14);
+        liveMsg.setGravity(Gravity.CENTER);
+        liveMsg.setPadding(dp(24), dp(24), dp(24), dp(24));
+        liveBox.addView(liveMsg, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+        liveBox.setOnClickListener(v -> { if (liveOn && live == null) startStream(); });
+
+        bFull = mkButton("Full screen", v -> setFull(!full));
+        bCast = mkButton("Smart View", v -> cast());
+        LinearLayout bar = new LinearLayout(this);
+        for (Button b : new Button[]{bCast, bFull}) {
+            b.setPadding(dp(12), 0, dp(12), 0);
+            b.setAlpha(0.88f);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(36));
+            lp.setMargins(dp(4), dp(6), dp(4), 0);
+            bar.addView(b, lp);
+        }
+        FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
+        blp.rightMargin = dp(4);
+        liveBox.addView(bar, blp);
+        return liveBox;
+    }
+
+    /** Keep the picture's shape: as large as fits, centred, black bars around it. */
+    void fitLive() {
+        int bw = liveBox.getWidth(), bh = liveBox.getHeight();
+        if (bw == 0 || bh == 0) return;
+        int w = bw, h = (int) ((long) bw * liveH / liveW);
+        if (h > bh) { h = bh; w = (int) ((long) bh * liveW / liveH); }
+        ViewGroup.LayoutParams lp = liveTex.getLayoutParams();
+        if (lp.width != w || lp.height != h) { lp.width = w; lp.height = h; liveTex.setLayoutParams(lp); }
+    }
+
+    void setLive(boolean on) {
+        if (on && busy) { android.widget.Toast.makeText(this, "Wait for the current job to finish, then start the live stream.", android.widget.Toast.LENGTH_LONG).show(); return; }
+        liveOn = on;
+        bLive.setText(on ? "Back to controls" : "Live stream");
+        paint(bLive, on);
+        liveBox.setVisibility(on ? View.VISIBLE : View.GONE);
+        web.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            liveMsg.setVisibility(View.VISIBLE);
+            liveMsg.setText(scopeUp ? "Connecting to the scope's live view…" : "Connect to scope's AP Wi-Fi, then the live view starts.");
+            liveBox.post(this::fitLive);
+            if (scopeUp) startStream();
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            if (full) setFull(false);
+            stopStream();
+        }
+    }
+
+    void startStream() {
+        if (!liveOn || live != null || !liveTex.isAvailable()) return;
+        if (liveSurface != null) liveSurface.release();
+        liveSurface = new android.view.Surface(liveTex.getSurfaceTexture());
+        final LiveStream[] me = new LiveStream[1];
+        me[0] = live = new LiveStream(liveSurface, new LiveStream.Listener() {
+            @Override public void onState(String text, boolean playing) {
+                ui.post(() -> {
+                    if (live != me[0]) return;
+                    if (!playing && text.startsWith("Live view stopped")) {
+                        live = null;
+                        liveMsg.setText(text + "\n\nTap here to try again.");
+                        liveMsg.setVisibility(View.VISIBLE);
+                    } else {
+                        liveMsg.setText(text);
+                        liveMsg.setVisibility(text.isEmpty() ? View.GONE : View.VISIBLE);
+                    }
+                });
+            }
+            @Override public void onSize(int w, int h) {
+                ui.post(() -> { if (live == me[0] && w > 0 && h > 0) { liveW = w; liveH = h; fitLive(); } });
+            }
+        });
+        live.start();
+    }
+
+    void stopStream() {
+        if (live != null) { live.stop(); live = null; }
+    }
+
+    /** Full screen turns the phone sideways and hides everything except the picture and its two buttons. */
+    void setFull(boolean on) {
+        full = on;
+        for (View v : chrome) v.setVisibility(on ? View.GONE : View.VISIBLE);
+        if (on) bar.setVisibility(View.GONE);
+        bFull.setText(on ? "Exit full screen" : "Full screen");
+        setRequestedOrientation(on ? android.content.pm.ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                : android.content.pm.ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED);
+        boolean light = Color.luminance(P.bg) > 0.5f;
+        getWindow().getDecorView().setSystemUiVisibility(on
+                ? View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_HIDE_NAVIGATION | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY
+                : light ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR | View.SYSTEM_UI_FLAG_LIGHT_NAVIGATION_BAR : 0);
+        rootView.requestApplyInsets();
+        if (!on) showStatus();
+    }
+
+    /** Opens the phone's screen mirroring picker (Smart View on Samsung). The app can't start mirroring by itself. */
+    void cast() {
+        Intent[] tries = {
+                getPackageManager().getLaunchIntentForPackage("com.samsung.android.smartmirroring"),
+                new Intent("com.samsung.wfd.LAUNCH_WFD_PICKER_DLG"),
+                new Intent("android.settings.CAST_SETTINGS"),
+                new Intent("android.settings.WIFI_DISPLAY_SETTINGS"),
+        };
+        for (Intent i : tries) {
+            if (i == null) continue;
+            try { startActivity(i); return; } catch (Exception ignored) {}
+        }
+        android.widget.Toast.makeText(this, "Swipe down from the top of the screen and tap Smart View (or Cast).", android.widget.Toast.LENGTH_LONG).show();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        if (liveOn && scopeUp) startStream();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (live != null) { stopStream(); if (liveMsg != null) { liveMsg.setText("Live view paused.\n\nTap here to start it again."); liveMsg.setVisibility(View.VISIBLE); } }
+    }
+
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        stopStream();
         cancel = true;
         pulse(chip, false, 0); pulse(tabs[2], false, 0);
         try { if (netCb != null) cm.unregisterNetworkCallback(netCb); } catch (Exception ignored) {}
@@ -803,7 +976,8 @@ public class MainActivity extends Activity {
         }
         status.setLayoutParams(lp);
         status.setText(s);
-        status.setVisibility(s.isEmpty() ? View.GONE : View.VISIBLE);
+        status.setVisibility(s.isEmpty() ? (tab == 2 ? View.INVISIBLE : View.GONE) : View.VISIBLE);
+        bLive.setVisibility(tab == 2 ? View.VISIBLE : View.GONE);
         if (busy && tab != jobTab) bar.setVisibility(View.GONE);
         pulse(chip, !scopeUp, 20);
         pulse(tabs[2], tab == 2 && scopeUp && !webOk, P.radius);
@@ -848,6 +1022,7 @@ public class MainActivity extends Activity {
             chip.setBackground(g);
             if (!scopeUp && !busy) tabStatus[0] = "Connect to scope's AP Wi-Fi.";
             if (!scopeUp) webOk = false;
+            if (scopeUp && liveOn && live == null) startStream();
             showStatus();
             updateButtons();
         });
