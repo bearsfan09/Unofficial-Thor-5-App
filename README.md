@@ -38,6 +38,7 @@ Download the APK from `release/` (or the Releases page), open it on your phone a
 
 ## Compatibility
 - Tested on one scope: Thor 5 XD LRF 4-40x, firmware 5.3.11.1193 (the factory firmware, never updated), with a Samsung phone.
+- Confirmed working on that scope: listing, downloading, rewrap convert, the Controls page, live stream video, and mirroring the live stream to a TV with Samsung Smart View while the phone stays on the scope's Wi-Fi. Live stream sound, re-encoding and delete from scope are not confirmed yet.
 - May not work with every firmware. Newer or older firmware could change the Wi-Fi commands, and that has not been tested.
 - Needs Android 10 or newer.
 - Should work on other Thor 5 models, and probably other ATN 5-series scopes that use Connect 5, but that is untested. If you try it on another model or firmware, please open an issue saying what worked and what didn't.
