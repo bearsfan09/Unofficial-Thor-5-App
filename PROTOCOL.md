@@ -81,4 +81,4 @@ time, close it cleanly, and don't poll. If the scope locks up, hold Power for 15
 The scope serves its live picture as a standard RTSP 1.0 stream at `rtsp://192.168.42.1/live`.
 The app asks for it the usual way: `OPTIONS`, `DESCRIBE`, `SETUP rtsp://192.168.42.1/live/track1` with
 `Transport: RTP/AVP/TCP;unicast;interleaved=0-1`, then `PLAY`. Video is H.264 sent as RTP packets inside the same
-TCP connection. `track2` is audio, which this app does not use. Any RTSP player (VLC, ffplay) should open the same address.
+TCP connection. `track2` is AAC audio (`mpeg4-generic`), set up the same way with `interleaved=2-3`. Any RTSP player (VLC, ffplay) should open the same address.

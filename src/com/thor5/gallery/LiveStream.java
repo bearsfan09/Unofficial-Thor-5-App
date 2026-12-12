@@ -18,7 +18,7 @@ import java.util.Base64;
 /**
  * A small RTSP player for the scope's live view (rtsp://192.168.42.1/live).
  * Standard RTSP 1.0 with H.264 video carried as RTP over the same TCP connection
- * (interleaved), decoded with the phone's hardware decoder onto a Surface. Video only.
+ * (interleaved), decoded with the phone's hardware decoder onto a Surface. AAC audio is played when the scope offers it.
  */
 class LiveStream implements Runnable {
     interface Listener {
@@ -46,6 +46,14 @@ class LiveStream implements Runnable {
     final ByteArrayOutputStream fu = new ByteArrayOutputStream(256 * 1024);
     boolean frameHasKey, started, fuOk;
     long frames;
+    // Audio (optional): AAC sent as "mpeg4-generic" RTP on channel 2.
+    String audioTrack;
+    int aRate, aChannels = 1, aSizeBits = 13, aIndexBits = 3;
+    byte[] aConfig;
+    boolean audioOn;
+    MediaCodec aCodec;
+    android.media.AudioTrack speaker;
+    final MediaCodec.BufferInfo aInfo = new MediaCodec.BufferInfo();
 
     LiveStream(Surface surface, Listener listener) {
         this.surface = surface;
@@ -79,6 +87,19 @@ class LiveStream implements Runnable {
             if (session == null) throw new IOException("The scope did not open a stream session.");
             int semi = session.indexOf(';');
             if (semi > 0) session = session.substring(0, semi);
+            if (audioTrack != null) {
+                // Sound is a bonus: if anything about it fails, carry on with the picture alone.
+                try {
+                    send("SETUP", audioTrack, "Transport: RTP/AVP/TCP;unicast;interleaved=2-3\r\n");
+                    String st = line();
+                    while (st.isEmpty()) st = line();
+                    int len = 0;
+                    for (String l = line(); !l.isEmpty(); l = line())
+                        if (l.toLowerCase().startsWith("content-length:")) len = Integer.parseInt(l.substring(15).trim());
+                    if (len > 0) in.readFully(new byte[len]);
+                    if (st.contains(" 200")) startAudio();
+                } catch (IOException e) { throw e; } catch (Exception e) { audioOn = false; }
+            }
             request("PLAY", URL, "Range: npt=0.000-\r\n");
             listener.onState("Waiting for the first picture…", false);
 
@@ -91,6 +112,7 @@ class LiveStream implements Runnable {
                     byte[] p = new byte[len];
                     in.readFully(p);
                     if (channel == 0) rtp(p);
+                    else if (channel == 2 && audioOn) { try { audio(p); } catch (Exception e) { audioOn = false; } }
                 } else {
                     skipReply(b); // an answer to a keep-alive
                 }
@@ -105,6 +127,8 @@ class LiveStream implements Runnable {
             try { if (sock != null) sock.close(); } catch (Exception ignored) {}
             try { if (codec != null) { codec.stop(); codec.release(); } } catch (Exception ignored) {}
             codec = null;
+            try { if (aCodec != null) { aCodec.stop(); aCodec.release(); } } catch (Exception ignored) {}
+            try { if (speaker != null) { speaker.pause(); speaker.flush(); speaker.release(); } } catch (Exception ignored) {}
             listener.onState(end, false);
         }
     }
@@ -172,10 +196,11 @@ class LiveStream implements Runnable {
 
     /** Finds the video track's control URL and, when given, its SPS/PPS. */
     String parseSdp(String sdp) throws IOException {
-        boolean video = false;
+        boolean video = false, audio = false;
         String control = null;
         for (String l : sdp.split("\r?\n")) {
-            if (l.startsWith("m=")) video = l.startsWith("m=video");
+            if (l.startsWith("m=")) { video = l.startsWith("m=video"); audio = l.startsWith("m=audio"); }
+            if (audio) { sdpAudio(l); continue; }
             if (!video) continue;
             if (l.startsWith("a=rtpmap:") && !l.toUpperCase().contains("H264"))
                 throw new IOException("This scope streams " + l.substring(l.indexOf(' ') + 1) + ", which this app can't show yet.");
@@ -196,6 +221,120 @@ class LiveStream implements Runnable {
         if (control.startsWith("rtsp://")) return control;
         if (control.equals("*")) return URL;
         return URL + "/" + control;
+    }
+
+    // ---------------------------------------------------------------- audio
+
+    void sdpAudio(String l) {
+        try {
+            if (l.startsWith("a=rtpmap:")) {
+                String[] f = l.substring(l.indexOf(' ') + 1).trim().split("/");
+                if (f[0].equalsIgnoreCase("mpeg4-generic") && f.length > 1) {
+                    aRate = Integer.parseInt(f[1]);
+                    if (f.length > 2) aChannels = Integer.parseInt(f[2]);
+                }
+            } else if (l.startsWith("a=control:")) {
+                String c = l.substring(10).trim();
+                audioTrack = c.startsWith("rtsp://") ? c : URL + "/" + c;
+            } else if (l.startsWith("a=fmtp:")) {
+                for (String kv : l.substring(l.indexOf(' ') + 1).split(";")) {
+                    String[] p = kv.trim().split("=", 2);
+                    if (p.length < 2) continue;
+                    String k = p[0].toLowerCase(), v = p[1].trim();
+                    if (k.equals("sizelength")) aSizeBits = Integer.parseInt(v);
+                    else if (k.equals("indexlength")) aIndexBits = Integer.parseInt(v);
+                    else if (k.equals("config") && v.length() >= 4 && v.length() % 2 == 0) {
+                        aConfig = new byte[v.length() / 2];
+                        for (int i = 0; i < aConfig.length; i++) aConfig[i] = (byte) Integer.parseInt(v.substring(2 * i, 2 * i + 2), 16);
+                    }
+                }
+            }
+        } catch (Exception ignored) {}
+    }
+
+    void startAudio() throws Exception {
+        if (aRate <= 0) return; // not the AAC format this app understands
+        if (aConfig == null) { // describe plain AAC-LC ourselves
+            int[] rates = {96000, 88200, 64000, 48000, 44100, 32000, 24000, 22050, 16000, 12000, 11025, 8000, 7350};
+            int idx = 4;
+            for (int i = 0; i < rates.length; i++) if (rates[i] == aRate) idx = i;
+            aConfig = new byte[]{(byte) ((2 << 3) | (idx >> 1)), (byte) (((idx & 1) << 7) | (aChannels << 3))};
+        }
+        MediaFormat f = MediaFormat.createAudioFormat("audio/mp4a-latm", aRate, aChannels);
+        f.setByteBuffer("csd-0", ByteBuffer.wrap(aConfig));
+        aCodec = MediaCodec.createDecoderByType("audio/mp4a-latm");
+        aCodec.configure(f, null, null, 0);
+        aCodec.start();
+        audioOn = true;
+    }
+
+    /** One RTP packet holds a small table of sizes followed by that many AAC frames. */
+    void audio(byte[] p) {
+        if (p.length < 12) return;
+        int cc = p[0] & 0x0F;
+        boolean ext = (p[0] & 0x10) != 0, pad = (p[0] & 0x20) != 0;
+        long ts = ((p[4] & 0xFFL) << 24) | ((p[5] & 0xFFL) << 16) | ((p[6] & 0xFFL) << 8) | (p[7] & 0xFFL);
+        int off = 12 + cc * 4;
+        if (ext) { if (off + 4 > p.length) return; off += 4 + 4 * (((p[off + 2] & 0xFF) << 8) | (p[off + 3] & 0xFF)); }
+        int end = p.length - (pad ? (p[p.length - 1] & 0xFF) : 0);
+        if (off + 2 > end) return;
+        int headerBits = ((p[off] & 0xFF) << 8) | (p[off + 1] & 0xFF);
+        int each = aSizeBits + aIndexBits;
+        if (each <= 0 || each > 24) return;
+        int count = headerBits / each;
+        int table = off + 2, data = table + (headerBits + 7) / 8;
+        for (int n = 0; n < count && data < end; n++) {
+            int bit = n * each, size = 0;
+            for (int k = 0; k < aSizeBits; k++) {
+                int b = bit + k, idx = table + b / 8;
+                if (idx >= end) return;
+                size = (size << 1) | ((p[idx] >> (7 - b % 8)) & 1);
+            }
+            if (size <= 0 || data + size > end) return;
+            int i = aCodec.dequeueInputBuffer(0);
+            if (i >= 0) {
+                ByteBuffer buf = aCodec.getInputBuffer(i);
+                if (buf != null && buf.capacity() >= size) {
+                    buf.clear();
+                    buf.put(p, data, size);
+                    aCodec.queueInputBuffer(i, 0, size, (ts + n * 1024L) * 1000000L / aRate, 0);
+                } else aCodec.queueInputBuffer(i, 0, 0, 0, 0);
+            }
+            data += size;
+        }
+    }
+
+    void drainAudio() {
+        if (aCodec == null || !audioOn) return;
+        try {
+            for (int n = 0; n < 8; n++) {
+                int o = aCodec.dequeueOutputBuffer(aInfo, 0);
+                if (o >= 0) {
+                    ByteBuffer pcm = aCodec.getOutputBuffer(o);
+                    if (pcm != null && aInfo.size > 0) {
+                        if (speaker == null) {
+                            MediaFormat of = aCodec.getOutputFormat();
+                            int rate = of.getInteger(MediaFormat.KEY_SAMPLE_RATE), ch = of.getInteger(MediaFormat.KEY_CHANNEL_COUNT);
+                            int mask = ch >= 2 ? android.media.AudioFormat.CHANNEL_OUT_STEREO : android.media.AudioFormat.CHANNEL_OUT_MONO;
+                            int min = android.media.AudioTrack.getMinBufferSize(rate, mask, android.media.AudioFormat.ENCODING_PCM_16BIT);
+                            speaker = new android.media.AudioTrack.Builder()
+                                    .setAudioAttributes(new android.media.AudioAttributes.Builder()
+                                            .setUsage(android.media.AudioAttributes.USAGE_MEDIA)
+                                            .setContentType(android.media.AudioAttributes.CONTENT_TYPE_MOVIE).build())
+                                    .setAudioFormat(new android.media.AudioFormat.Builder()
+                                            .setEncoding(android.media.AudioFormat.ENCODING_PCM_16BIT).setSampleRate(rate).setChannelMask(mask).build())
+                                    .setBufferSizeInBytes(Math.max(min, 1) * 4)
+                                    .setTransferMode(android.media.AudioTrack.MODE_STREAM).build();
+                            speaker.play();
+                        }
+                        pcm.position(aInfo.offset).limit(aInfo.offset + aInfo.size);
+                        // Never wait on the speaker: a full buffer drops sound rather than stalling the picture.
+                        speaker.write(pcm, aInfo.size, android.media.AudioTrack.WRITE_NON_BLOCKING);
+                    }
+                    aCodec.releaseOutputBuffer(o, false);
+                } else if (o != MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) break;
+            }
+        } catch (Exception e) { audioOn = false; }
     }
 
     // ---------------------------------------------------------------- RTP + H.264
@@ -268,6 +407,7 @@ class LiveStream implements Runnable {
     }
 
     void drain() {
+        drainAudio();
         if (codec == null) return;
         for (int n = 0; n < 8; n++) {
             int o = codec.dequeueOutputBuffer(info, 0);
